@@ -1,4 +1,4 @@
-# Twiggy Genie 🧞
+# Twiggy Genie 
 
 Order food from any MCP-capable AI assistant — or from Twiggy's own streaming chat — with hard guardrails for diet, allergens, budget, and prompt injection.
 
