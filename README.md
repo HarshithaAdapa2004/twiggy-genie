@@ -2,7 +2,7 @@
 
 Order food from any MCP-capable AI assistant — or from Twiggy's own streaming chat — with hard guardrails for diet, allergens, budget, and prompt injection.
 
-Built from the Twigpy Genie v1 dataset (120 restaurants, 3,000 dishes, 40 sample intents) with stable IDs (`R001`–`R120`, `D0001`–`D3000`).
+Built from the Twiggy Genie v1 dataset (120 restaurants, 3,000 dishes, 40 sample intents) with stable IDs (`R001`–`R120`, `D0001`–`D3000`).
 
 ---
 
