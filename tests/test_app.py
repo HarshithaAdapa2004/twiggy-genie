@@ -130,5 +130,53 @@ class TwiggyTests(unittest.TestCase):
         self.assertIn('"type": "preview"', text)
         self.assertIn('"type": "final"', text)
 
+    def test_09_mcp_initialize_session_and_protocol(self):
+        t = self.token()
+        r = self.client.post('/mcp', json={'jsonrpc':'2.0','id':1,'method':'initialize',
+                                          'params':{'protocolVersion':'2025-03-26','capabilities':{},'clientInfo':{'name':'c','version':'1'}}},
+                             headers={'Authorization':f'Bearer {t}'})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()['result']['protocolVersion'], '2025-03-26')
+        self.assertTrue(r.headers.get('Mcp-Session-Id'))
+        r2 = self.client.post('/mcp', json={'jsonrpc':'2.0','method':'notifications/initialized'},
+                              headers={'Authorization':f'Bearer {t}','Mcp-Session-Id':r.headers['Mcp-Session-Id']})
+        self.assertEqual(r2.status_code, 202)
+
+    def test_10_address_override_ignored(self):
+        t = self.token(diet='nonveg')
+        res, err = self.call(t, 'search_restaurants', {'limit':1, 'max_price':300})
+        self.call(t, 'add_to_cart', {'dish_id': res['results'][0]['id']})
+        me = self.client.get('/api/me', headers={'Authorization':f'Bearer {t}'}).get_json()
+        prev, err = self.call(t, 'preview_order', {'address':'221B Baker Street, London'})
+        self.assertFalse(err)
+        self.assertEqual(prev['delivery_address'], me['address'])
+
+    def test_11_high_value_requires_explicit_confirm(self):
+        t = self.token(diet='nonveg', budget=10000)
+        con = db()
+        row = con.execute("SELECT id FROM dishes WHERE price >= 250 ORDER BY price DESC LIMIT 1").fetchone()
+        _, err = self.call(t, 'add_to_cart', {'dish_id': row['id'], 'qty': 10})
+        self.assertFalse(err)
+        prev, err = self.call(t, 'preview_order')
+        self.assertFalse(err)
+        self.assertGreater(prev['total'], 2000)
+        self.assertTrue(prev['high_value'])
+        res, err = self.call(t, 'place_order', {'confirmation_id': prev['confirmation_id']})
+        self.assertTrue(err)
+        self.assertIn('explicit_confirm', res['error'])
+        res, err = self.call(t, 'place_order', {'confirmation_id': prev['confirmation_id'], 'explicit_confirm': True})
+        self.assertFalse(err, str(res))
+        self.assertEqual(res['order']['status'], 'PLACED')
+
+    def test_12_chat_yes_without_preview_does_not_place(self):
+        t = self.token(diet='veg', allergens=['peanut'], city='Bengaluru')
+        res, err = self.call(t, 'search_restaurants', {'limit': 1, 'max_price': 300})
+        self.call(t, 'add_to_cart', {'dish_id': res['results'][0]['id']})
+        r = self.client.post('/api/chat', json={'message':'yes','history':[],'state':{}},
+                             headers={'Authorization':f'Bearer {t}'})
+        text = r.get_data(as_text=True)
+        self.assertIn('"type": "preview"', text)
+        self.assertNotIn('"type": "order_update"', text)
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

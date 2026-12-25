@@ -28,7 +28,7 @@ def create_user(email, password, name='', diet='nonveg', allergens=None, city='B
     try:
         cur.execute("""INSERT INTO users(email,password_hash,name,diet,allergens,city,budget,address,lat,lng,created_at)
             VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-            (email.lower().strip(), hash_password(password), name, diet, json.dumps(allergens), city, budget, address, lat, lng, now_iso()))
+            (email.lower().strip(), hash_password(password), name, normalize_diet(diet), json.dumps(allergens), city, budget, address, lat, lng, now_iso()))
         con.commit()
     except Exception as e:
         if 'UNIQUE' in str(e).upper():
@@ -84,6 +84,8 @@ def update_profile(user_id, **fields):
         if k in allowed and v is not None:
             if k == 'allergens':
                 v = json.dumps(v)
+            if k == 'diet':
+                v = normalize_diet(v)
             sets.append(f"{k}=?")
             vals.append(v)
     if not sets:

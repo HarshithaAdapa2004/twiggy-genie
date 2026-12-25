@@ -12,6 +12,7 @@ def con_row_to_rest(rid, user):
 
 SERVER_NAME = "twiggy-mcp"
 SERVER_VERSION = "1.0.0"
+SUPPORTED_PROTOCOLS = ("2024-11-05", "2025-03-26", "2025-06-18")
 
 def _text(data):
     return {"content": [{"type": "text", "text": json.dumps(data, ensure_ascii=False)}]}
@@ -79,13 +80,8 @@ TOOL_DEFS = [
     },
     {
         "name": "preview_order",
-        "description": "Preview the current cart as an order and get a confirmation_id. MUST be called before place_order. Returns totals, ETA, address, and a confirmation_id that expires in 10 minutes.",
-        "inputSchema": {
-            "type":"object",
-            "properties":{
-                "address": {"type":"string","description":"Delivery address override (optional)"}
-            }
-        }
+        "description": "Preview the current cart as an order and get a confirmation_id. MUST be called before place_order. Returns totals, ETA, the profile delivery address (not overridable), and a confirmation_id that expires in 10 minutes.",
+        "inputSchema": {"type":"object","properties":{}}
     },
     {
         "name": "place_order",
@@ -200,7 +196,7 @@ def handle_tool_call(name, args, user):
         if name == 'view_cart':
             return _text(view_cart(user))
         if name == 'preview_order':
-            data, err = preview_order(user, args.get('address'))
+            data, err = preview_order(user)
             if err: return _err(err)
             return _text(data)
         if name == 'place_order':
@@ -231,15 +227,16 @@ def handle_tool_call(name, args, user):
     except Exception as e:
         return _err(f"Tool error: {str(e)}")
 
-def mcp_rpc(payload, user):
+def mcp_rpc(payload, user, client_protocol=None):
     # JSON-RPC 2.0
     msg_id = payload.get('id')
     method = payload.get('method')
     params = payload.get('params') or {}
 
     if method == 'initialize':
+        protocol = client_protocol if client_protocol in SUPPORTED_PROTOCOLS else "2024-11-05"
         result = {
-            "protocolVersion": "2024-11-05",
+            "protocolVersion": protocol,
             "capabilities": {"tools": {"listChanged": False}},
             "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
             "instructions": (

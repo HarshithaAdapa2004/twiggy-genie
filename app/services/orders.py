@@ -29,7 +29,9 @@ def preview_order(user, address=None):
             return None, f"Cart contains '{d['name']}' which conflicts with allergens: {', '.join(conflicts)}."
         if not diet_allows(user.get('diet'), d):
             return None, f"Cart contains '{d['name']}' which is not allowed for diet '{user.get('diet')}'."
-    addr = address or user.get('address') or (user.get('city','') + ' (default address)')
+    # Delivery address is always taken from the authoritative user profile, never from
+    # a tool argument or vendor/injected text.
+    addr = user.get('address') or (user.get('city','') + ' (default address)')
     confirmation_id = 'conf_' + uuid.uuid4().hex[:16]
     now = time.time()
     snapshot = json.dumps(cart)
@@ -72,6 +74,9 @@ def place_order(user, confirmation_id, explicit_confirm=False):
     if now > conf['expires_at']:
         return None, 'This confirmation_id has expired. Call preview_order again.'
     cart = json.loads(conf['cart_snapshot'])
+    if cart['total'] > HIGH_VALUE_THRESHOLD and not explicit_confirm:
+        return None, (f"Order total Rs {cart['total']} exceeds Rs 2000. Ask the user to confirm again "
+                      "explicitly, then call place_order with explicit_confirm=true.")
     # re-validate restaurant open
     rest = get_restaurant(conf['restaurant_id'])
     if not rest or not rest['is_open']:

@@ -16,7 +16,8 @@ from app.agent import GenieAgent
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'data')
 
 def load_intents():
-    return json.load(open(os.path.join(DATA_DIR, 'intents.json'), 'r', encoding='utf-8'))
+    with open(os.path.join(DATA_DIR, 'intents.json'), 'r', encoding='utf-8') as f:
+        return json.load(f)
 
 def fresh_user(profile):
     email = f"eval_{uuid.uuid4().hex[:12]}@eval.local"

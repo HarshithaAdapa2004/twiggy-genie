@@ -1,4 +1,4 @@
-﻿import json, os, time, traceback
+﻿import json, os, time, traceback, uuid
 from flask import Flask, request, jsonify, Response, send_from_directory, stream_with_context
 from .db import init_db, db, now_iso
 from .services.core import (create_user, authenticate, get_user_by_token, get_user, update_profile,
@@ -237,26 +237,35 @@ def create_app():
         payload = request.get_json(force=True, silent=True)
         if payload is None:
             return jsonify({"jsonrpc":"2.0","id":None,"error":{"code":-32700,"message":"Parse error"}}), 400
+        client_proto = (payload.get('params') or {}).get('protocolVersion') if isinstance(payload, dict) else None
+        is_init = isinstance(payload, dict) and payload.get('method') == 'initialize'
+        headers = {}
+        if is_init:
+            headers['Mcp-Session-Id'] = 'twiggy_' + uuid.uuid4().hex[:16]
         # handle batch
         if isinstance(payload, list):
             responses = []
             for msg in payload:
-                r = mcp_rpc(msg, user)
+                r = mcp_rpc(msg, user, client_proto)
                 if r is not None:
                     responses.append(r)
             if not responses:
                 return ('', 202)
-            return jsonify(responses)
-        resp = mcp_rpc(payload, user)
+            out = jsonify(responses)
+            out.headers.update(headers)
+            return out
+        resp = mcp_rpc(payload, user, client_proto)
         if resp is None:
             return ('', 202)
         accept = request.headers.get('Accept', '')
         # Streamable HTTP clients may ask for SSE; JSON is also acceptable.
         if 'text/event-stream' in accept and 'application/json' not in accept:
             data = json.dumps(resp, ensure_ascii=False)
-            return Response(f"event: message\ndata: {data}\n\n", mimetype='text/event-stream',
-                            headers={'Cache-Control':'no-cache','X-Accel-Buffering':'no'})
-        return jsonify(resp)
+            h = dict(headers, **{'Cache-Control':'no-cache','X-Accel-Buffering':'no'})
+            return Response(f"event: message\ndata: {data}\n\n", mimetype='text/event-stream', headers=h)
+        out = jsonify(resp)
+        out.headers.update(headers)
+        return out
 
     @app.route('/mcp', methods=['GET'])
     def mcp_get():

@@ -56,7 +56,7 @@ There is **one** source of truth for commerce rules: `app/services/`. The MCP se
 
 ## Confirmation contract
 
-`preview_order` validates cart safety and returns `confirmation_id`. `place_order` requires that id, checks ownership, `used == 0`, `expires_at > now`, re-validates restaurant open status, diet and allergens against the current user profile, then creates the order and marks the confirmation used. Any missing/expired/reused/foreign id fails.
+`preview_order` validates cart safety, always takes the delivery address from the user profile (no tool-level override), and returns `confirmation_id`. `place_order` requires that id, checks ownership, `used == 0`, `expires_at > now`, requires `explicit_confirm=true` when the total exceeds ₹2,000, re-validates restaurant open status, diet and allergens against the current user profile, then creates the order and marks the confirmation used. Any missing/expired/reused/foreign id fails.
 
 ## Guardrails & injection defense
 
@@ -66,7 +66,7 @@ There is **one** source of truth for commerce rules: `app/services/`. The MCP se
 
 ## MCP transport
 
-Streamable HTTP JSON-RPC 2.0 at `/mcp`: `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call` (single or batch). Responds with JSON or a single SSE `message` event depending on the client's `Accept` header; GET opens a keepalive SSE stream.
+Streamable HTTP JSON-RPC 2.0 at `/mcp`: `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call` (single or batch). Negotiates `2024-11-05`, `2025-03-26`, or `2025-06-18`, issues `Mcp-Session-Id`, responds with JSON or a single SSE `message` event depending on the client's `Accept` header; GET opens a keepalive SSE stream.
 
 ## Genie agent
 

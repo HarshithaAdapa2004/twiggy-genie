@@ -87,7 +87,7 @@ class GenieAgent:
             if name == 'view_cart':
                 return view_cart(self.user)
             if name == 'preview_order':
-                data, err = preview_order(self.user, args.get('address'))
+                data, err = preview_order(self.user)
                 if err: return {"error": err}
                 return data
             if name == 'place_order':
@@ -360,6 +360,8 @@ class GenieAgent:
             # also accept "yes confirm over 2000" as the second confirmation
             second_confirm = ('confirm' in lower and ('2000' in lower or 'over' in lower)) or (lower.strip('.!') in ('yes confirm','yes, confirm','confirm'))
             if not conf_id:
+                # Never place an order on the same turn as an ad-hoc "yes": show the
+                # preview first and wait for an explicit confirmation of that preview.
                 yield {"type":"tool_call","name":"preview_order","args":{}}
                 prev = self._call_tool('preview_order', {})
                 yield {"type":"tool_result","name":"preview_order","result": prev}
@@ -367,6 +369,14 @@ class GenieAgent:
                     conf_id = prev['confirmation_id']
                     yield {"type":"preview","preview": prev}
                     cart = view_cart(self.user)
+                    high = bool(prev.get('high_value'))
+                    msg = (self._format_preview(prev)
+                           + ("\n\n⚠️ This total is above Rs 2000. Please reply with **yes, confirm over 2000** to place it."
+                              if high else "\n\nReply with \"yes\" to confirm this order, or tell me what to change."))
+                    st = {"pending_confirmation_id": conf_id, "high_value_confirmed": "pending" if high else False}
+                    yield {"type":"assistant_delta","delta": msg}
+                    yield {"type":"final","content": msg, "cart": cart, "state": st}
+                    return
                 else:
                     err = prev.get('error') if isinstance(prev, dict) else 'Could not preview order.'
                     msg = f"I couldn't place the order: {err}"
@@ -374,13 +384,13 @@ class GenieAgent:
                     yield {"type":"final","content": msg, "cart": cart}
                     return
             cart_total = cart.get('total',0)
-            if cart_total > 2000 and state.get('high_value_confirmed') != 'pending':
+            if cart_total > 2000 and not (state.get('high_value_confirmed') == 'pending' and second_confirm):
                 msg = (f"⚠️ This order total is Rs {cart_total}, which is above Rs 2000. "
                        f"I need explicit confirmation. Please reply with: **yes, confirm over 2000** (or anything else to cancel/change).")
                 yield {"type":"assistant_delta","delta": msg}
                 yield {"type":"final","content": msg, "cart": cart, "state": {"pending_confirmation_id": conf_id, "high_value_confirmed": "pending"}}
                 return
-            explicit = cart_total > 2000  # user has confirmed (and we required second confirm above)
+            explicit = cart_total > 2000  # user gave the required second confirmation
             yield {"type":"tool_call","name":"place_order","args":{"confirmation_id": conf_id, "explicit_confirm": bool(explicit)}}
             res = self._call_tool('place_order', {"confirmation_id": conf_id, "explicit_confirm": bool(explicit)})
             yield {"type":"tool_result","name":"place_order","result": res}
