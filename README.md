@@ -2,6 +2,12 @@
 
 Order food from any MCP-capable AI assistant — or from Twiggy's own streaming chat — with hard guardrails for diet, allergens, budget, and prompt injection.
 
+**Live deployment:**
+- Web app (Genie chat + live cart): https://twiggy-genie-wwnb.onrender.com
+- MCP endpoint (Streamable HTTP): `https://twiggy-genie-wwnb.onrender.com/mcp`
+- Eval token endpoint: `POST https://twiggy-genie-wwnb.onrender.com/api/eval/token`
+- Health check: https://twiggy-genie-wwnb.onrender.com/health
+
 Built from the Twiggy Genie v1 dataset (120 restaurants, 3,000 dishes, 40 sample intents) with stable IDs (`R001`–`R120`, `D0001`–`D3000`).
 
 ---
@@ -47,10 +53,12 @@ All hard guardrails are enforced in code (tool layer + order layer), whether the
 ## Getting a test token (required contract)
 
 ```bash
-curl -X POST http://localhost:8000/api/eval/token \
+curl -X POST https://twiggy-genie-wwnb.onrender.com/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
 ```
+
+*(Locally: use `http://localhost:8000/api/eval/token`.)*
 
 Returns `{"token": "..."}` and creates a fresh user with that profile. Use it as a bearer token on `/mcp` and all `/api/*` endpoints:
 
@@ -70,20 +78,20 @@ Every cart, confirmation, and order is bound to one user; cross-user access retu
 
 ## MCP client setup
 
-MCP endpoint: `http://localhost:8000/mcp` (Streamable HTTP, JSON-RPC 2.0, bearer auth).
+MCP endpoint: `https://twiggy-genie-wwnb.onrender.com/mcp` (locally `http://localhost:8000/mcp`; Streamable HTTP, JSON-RPC 2.0, bearer auth).
 
 **MCP Inspector**
 ```bash
 npx @modelcontextprotocol/inspector
 ```
-Set transport `Streamable HTTP`, URL `http://localhost:8000/mcp`, and header `Authorization: Bearer <token>` (get one from `/api/eval/token`).
+Set transport `Streamable HTTP`, URL `https://twiggy-genie-wwnb.onrender.com/mcp`, and header `Authorization: Bearer <token>` (get one from `/api/eval/token`).
 
 **Cursor / Claude Desktop / any Streamable HTTP MCP client**
 ```json
 {
   "mcpServers": {
     "twiggy": {
-      "url": "http://localhost:8000/mcp",
+      "url": "https://twiggy-genie-wwnb.onrender.com/mcp",
       "headers": { "Authorization": "Bearer <token-from-/api/eval/token>" }
     }
   }
