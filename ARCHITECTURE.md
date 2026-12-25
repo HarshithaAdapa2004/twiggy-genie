@@ -80,6 +80,15 @@ The web UI consumes `/api/chat` SSE events (`status`, `tool_call`, `tool_result`
 
 `scripts/run_evals.py` resets the SQLite DB, creates a fresh profile per intent, runs the agent loop (including simulated confirmation turns and high-value re-confirmation), and checks `expect` fields against actual placed order items (looked up in the `dishes` table for `veg_type`, `jain_friendly`, and `allergens`) or cart items when no order was placed. Metrics and outcome breakdown are written to `eval_results.json`.
 
+## Design trade-offs
+
+- **SQLite (WAL mode) vs. Postgres**: Chosen for zero-dependency setup and instant reproducible seeding on boot. Trade-off: Render free-tier containers reset ephemeral disk on restart (data auto-re-seeds cleanly from `data/*.json`). For multi-instance scale, migrate to Postgres (`DATABASE_URL`).
+- **Single-worker threaded Gunicorn (`--workers 1 --threads 8`)**: Avoids cross-process SQLite write contention and keeps the in-memory `_sim_threads` order-simulator registry consistent. Trade-off: lower CPU parallelism than multi-worker Postgres + Redis/Celery.
+- **Custom JSON-RPC 2.0 MCP handler vs. official MCP SDK**: Full control over Streamable HTTP negotiation (`2024-11-05`, `2025-03-26`, `2025-06-18`), JSON/SSE responses, CORS headers, and `structuredContent` with zero heavy dependencies. Trade-off: protocol updates require manual maintenance.
+- **Local deterministic planner vs. LLM-only agent**: Default offline planner enables reproducible `$0.00` evals and zero-key startup; setting `OPENAI_API_KEY` or `OPENROUTER_API_KEY` switches to tool-calling LLM mode while keeping identical code-enforced guardrails and confirmation gates.
+- **Keyword injection scrubbing + structural defenses**: `sanitize_untrusted_text()` strips known instruction patterns, while the real security boundary is structural — non-overridable profile addresses, single-use server-side `confirmation_id`, `explicit_confirm` above ₹2,000, and diet/allergen checks at every write/order layer.
+- **Per-turn SSE vs. token-by-token streaming**: Tool calls stream live as each executes, while assistant messages emit as a single chunk for simplicity and compatibility with both local and LLM modes.
+
 ## Production considerations
 
 - Replace the shared SQLite connection with a Postgres pool and use `DATABASE_URL`.

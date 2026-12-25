@@ -23,6 +23,7 @@ python -m venv .venv
 # source .venv/bin/activate
 
 pip install -r requirements.txt
+# Optional: copy .env.example to .env to configure PORT, SECRET_KEY, or LLM keys
 python run.py
 ```
 
@@ -190,6 +191,26 @@ python -m unittest discover -s tests -v
 20 tests cover auth & user isolation, hashed tokens & PBKDF2 passwords, `/api/eval/token` validation & fail-closed diet checks, MCP `initialize`/session/`outputSchema`/`structuredContent`/profile tools, allergen/diet/qty guardrails, confirmation flow (missing/foreign/reused/expired/atomic), `max_total`, high-value `explicit_confirm` (including 2-step chat), LLM-mode same-turn `place_order` code gate, address override rejection, closed-restaurant rules, ETA & filters, all 8 injected restaurants sanitized, preference memory (`order my usual`), `"order from R001, whatever they recommend"`, cancellation rules after dispatch, and SSE live order tracking (`?token=` query auth).
 
 ---
+
+## Feature status
+
+| Area | Status | Notes |
+|---|---|---|
+| M1 Auth & profile | ✅ Complete | Signup/login, `GET/PUT /api/me`, per-user isolation, PBKDF2-SHA256 passwords, SHA-256 token digests |
+| M2 Commerce API | ✅ Complete | Filters (cuisine, veg, price, rating, spice, ETA), closed restaurants blocked, `PLACED → DELIVERED` simulator |
+| M3 MCP server | ✅ Complete | Streamable HTTP at `/mcp`, typed `inputSchema`/`outputSchema` + `structuredContent`, confirmation flow, CORS |
+| M4 Genie agent | ✅ Complete | Multi-turn edits (`make it two`, `swap`), clarifying questions, confirmation before ordering, LLM + local modes |
+| M5 Guardrails in code | ✅ Complete | Diet (fail-closed), allergens, `max_total`, `> ₹2,000` `explicit_confirm`, profile-only address, injection scrubbing |
+| M6 Evals | ✅ Complete | 40-intent script verifying placed orders against DB metadata; honest local-planner baseline in `eval_results.json` |
+| G1 Streaming + trace | ⚠️ Partial | Live SSE tool-call trace; assistant text emitted per turn rather than token-by-token |
+| G2 Preference memory | ✅ Complete | `"order my usual"` / `"repeat my last order"` replays full last order |
+| G3 Live order tracking | ✅ Complete | SSE `/api/orders/<id>/stream` pushes status transitions into chat |
+| Bonus: Voice & Hinglish | ✅ Complete | Web Speech API (`en-IN`) + Hinglish keywords (`teekha`, `kam teekha`, `jaldi`) |
+| Bonus: Group orders / weather | ❌ Not built | Potential next step |
+
+## AI usage log
+
+AI coding assistance was used to help draft and review code, tighten guardrails, expand unit tests, and audit documentation/deployment configs. Every module, guardrail, test, and eval metric was verified against the live server and local test suite.
 
 ## Deployment
 
