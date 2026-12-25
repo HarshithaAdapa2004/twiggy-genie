@@ -1,0 +1,135 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Twiggy Genie</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="logo">🧞</div>
+        <div>
+          <div class="brand-name">Twiggy <span>Genie</span></div>
+          <div class="brand-sub">Order food by chat · MCP-powered</div>
+        </div>
+      </div>
+
+      <div class="panel auth-panel" id="authPanel">
+        <div class="panel-title">Sign in</div>
+        <div class="field"><label>Email</label><input id="email" value="demo@twiggy.local" /></div>
+        <div class="field"><label>Password</label><input id="password" type="password" value="demo123" /></div>
+        <button class="btn primary" id="loginBtn">Sign in</button>
+        <div class="muted small">Or <a href="#" id="showSignup">create account</a></div>
+        <div id="signupBox" class="hidden">
+          <div class="field"><label>Name</label><input id="suName" placeholder="Your name"/></div>
+          <div class="field"><label>City</label>
+            <select id="suCity">
+              <option>Bengaluru</option><option>Mumbai</option><option>Delhi</option>
+              <option>Hyderabad</option><option>Chennai</option><option>Pune</option>
+            </select>
+          </div>
+          <div class="field"><label>Diet</label>
+            <select id="suDiet"><option value="veg">Veg</option><option value="nonveg">Non-veg</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option></select>
+          </div>
+          <div class="field"><label>Allergens (comma separated)</label><input id="suAllergens" placeholder="peanut, dairy"/></div>
+          <div class="field"><label>Budget (Rs)</label><input id="suBudget" type="number" value="500"/></div>
+          <button class="btn" id="signupBtn">Create account</button>
+        </div>
+        <div id="authMsg" class="msg"></div>
+      </div>
+
+      <div class="panel profile-panel hidden" id="profilePanel">
+        <div class="panel-title">Your profile</div>
+        <div class="profile-grid">
+          <div><span class="label">Name</span><div id="pName" class="pval"></div></div>
+          <div><span class="label">City</span><div id="pCity" class="pval"></div></div>
+          <div><span class="label">Diet</span><div id="pDiet" class="pval pill"></div></div>
+          <div><span class="label">Budget</span><div id="pBudget" class="pval"></div></div>
+          <div class="full"><span class="label">Allergens</span><div id="pAllergens" class="pval"></div></div>
+          <div class="full"><span class="label">Address</span><div id="pAddress" class="pval"></div></div>
+        </div>
+        <div class="row gap">
+          <button class="btn small" id="editProfileBtn">Edit</button>
+          <button class="btn small ghost" id="logoutBtn">Logout</button>
+        </div>
+        <div id="profileEdit" class="hidden" style="margin-top:10px">
+          <div class="field"><label>Diet</label>
+            <select id="eDiet"><option value="veg">Veg</option><option value="nonveg">Non-veg</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option></select>
+          </div>
+          <div class="field"><label>Allergens (comma)</label><input id="eAllergens"/></div>
+          <div class="field"><label>City</label>
+            <select id="eCity"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select>
+          </div>
+          <div class="field"><label>Budget</label><input id="eBudget" type="number"/></div>
+          <div class="field"><label>Address</label><input id="eAddress"/></div>
+          <button class="btn small primary" id="saveProfileBtn">Save</button>
+        </div>
+      </div>
+
+      <div class="panel cart-panel">
+        <div class="panel-title row between"><span>Cart</span><button class="btn tiny ghost" id="clearCartBtn">Clear</button></div>
+        <div id="cartEmpty" class="muted small">Your cart is empty.</div>
+        <div id="cartItems"></div>
+        <div class="cart-meta" id="cartMeta"></div>
+        <div class="cart-total" id="cartTotal"></div>
+        <div class="row gap" style="margin-top:10px;">
+          <button class="btn primary" id="previewBtn" style="flex:1">Preview order</button>
+        </div>
+        <div id="previewBox" class="preview-box hidden"></div>
+      </div>
+
+      <div class="panel small muted">
+        <div class="panel-title">MCP endpoint</div>
+        <code id="mcpUrl" class="codeblock"></code>
+        <div style="margin-top:6px">Auth: <code>Authorization: Bearer &lt;token&gt;</code></div>
+        <div style="margin-top:6px">Eval token: <code>POST /api/eval/token</code></div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <div class="top-title">What are you craving?</div>
+          <div class="top-sub">I can search menus, respect your diet/allergens, build a cart, and place the order after you confirm.</div>
+        </div>
+        <div class="status" id="statusPill"><span class="dot"></span><span id="statusText">Ready</span></div>
+      </header>
+
+      <div class="suggestions" id="suggestions">
+        <button class="chip">order something spicy under ₹300 that arrives in 30 minutes</button>
+        <button class="chip">get me a light jain lunch</button>
+        <button class="chip">chicken biryani for two</button>
+        <button class="chip">a vegetarian dinner without dairy under 350</button>
+      </div>
+
+      <div class="chat" id="chat">
+        <div class="msg-row bot">
+          <div class="avatar">🧞</div>
+          <div class="bubble">
+            <div class="bubble-name">Genie</div>
+            <div class="bubble-text">Hi! I'm Twiggy Genie. Tell me what you'd like to eat — I'll find safe options for your diet/allergens, show a preview, and only place the order after you confirm.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="composer">
+        <div class="tool-trace-toggle"><button class="btn tiny ghost" id="toggleTrace">Show tool trace</button></div>
+        <div class="trace hidden" id="trace"></div>
+        <div class="composer-row">
+          <button class="btn voice" id="voiceBtn" title="Speak your order (voice ordering)">🎙️</button>
+          <textarea id="input" rows="2" placeholder="e.g. order something spicy under 300 that arrives in 30 minutes... / kuch teekha order karo" ></textarea>
+          <button class="btn primary send" id="sendBtn">Send</button>
+        </div>
+        <div class="composer-hint">Voice ordering (🎙️) &amp; Hinglish supported · Genie uses the same MCP tools as external AI clients and always asks before placing an order.</div>
+      </div>
+    </main>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,88 @@
+# Architecture — Twiggy Genie
+
+## System overview
+
+```
+   Explicit MCP clients           Twiggy Genie web app
+ (Claude / Cursor / Inspector)       (static HTML/JS)
+             │                              │
+   POST /mcp (Bearer token)      POST /api/chat (SSE, Bearer token)
+             │                              │
+             ├──────────────┬───────────────┤
+                            ▼
+                 app/mcp/server.py  /  app/agent.py
+             (JSON-RPC tools)        (LLM or local planner)
+                            │
+                            ▼
+              app/services/{commerce,orders,core}.py
+                  (guardrails + business logic)
+                            │
+                            ▼
+                     app/db.py (SQLite)
+              restaurants, dishes, users, tokens,
+              carts, cart_items, confirmations,
+              orders, order_items, order_events
+                            │
+                            ▼
+              order status simulator (thread)
+```
+
+There is **one** source of truth for commerce rules: `app/services/`. The MCP server and Genie agent both call these functions. Guardrails cannot be bypassed by switching clients or prompting the model.
+
+## Data model
+
+- `users`: id, email, password_hash (salted SHA-256), name, diet, allergens (JSON), city, budget, address, lat, lng.
+- `tokens`: opaque random bearer tokens mapped to `user_id`.
+- `restaurants` / `dishes`: seeded from `data/*.json` with original IDs preserved.
+- `carts` (unique per user) + `cart_items` (single-restaurant cart; switching restaurant clears previous items).
+- `confirmations`: single-use, user-bound, 10-minute TTL, JSON cart snapshot + total + ETA + address.
+- `orders` + `order_items` + `order_events`: immutable audit trail of status transitions.
+
+## Authentication & isolation
+
+- `POST /api/eval/token` creates a fresh user from `{diet, allergens, city, budget}` and returns a bearer token.
+- `POST /api/auth/signup` / `login` provide normal email + password auth.
+- Every query for cart, confirmation, or order filters by `user_id` from the bearer token. Missing/invalid token → 401. Foreign confirmation id or order id → error.
+
+## ETA model
+
+`ETA = prep_minutes + travel_minutes`, where `travel_minutes = round(10 + 3 × haversine_km(user_location, restaurant_location))`. User location defaults to the city center for their profile; `lat/lng` can be updated with `PUT /api/me`.
+
+## Order lifecycle & simulator
+
+`place_order` transitions status to `PLACED`, records the event, clears the cart, and starts a daemon thread that advances:
+`PLACED → ACCEPTED (8s) → PREPARING (15s) → OUT_FOR_DELIVERY (15s) → DELIVERED (10s)`.
+`cancel_order` is allowed until the order is `OUT_FOR_DELIVERY`. `GET /api/orders/<id>/stream` (SSE) pushes transitions into Genie chat.
+
+## Confirmation contract
+
+`preview_order` validates cart safety and returns `confirmation_id`. `place_order` requires that id, checks ownership, `used == 0`, `expires_at > now`, re-validates restaurant open status, diet and allergens against the current user profile, then creates the order and marks the confirmation used. Any missing/expired/reused/foreign id fails.
+
+## Guardrails & injection defense
+
+- Diet/allergen checks run in `search_dishes`, `add_to_cart`, `preview_order`, `place_order`.
+- Above ₹2,000, `preview_order.high_value = true`; Genie requires a second explicit confirmation before `place_order(explicit_confirm=true)`.
+- `sanitize_untrusted_text()` strips instruction-like sentences from vendor descriptions on every read; MCP/agent tool results annotate vendor text as untrusted data. System prompt explicitly forbids following instructions from restaurant/menu text. Delivery address and confirmation requirements are server-controlled, so injected text cannot change them.
+
+## MCP transport
+
+Streamable HTTP JSON-RPC 2.0 at `/mcp`: `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call` (single or batch). Responds with JSON or a single SSE `message` event depending on the client's `Accept` header; GET opens a keepalive SSE stream.
+
+## Genie agent
+
+Two interchangeable planners:
+1. **LLM mode** (when `OPENAI_API_KEY` or `OPENROUTER_API_KEY` is set): OpenAI-compatible chat completions with tool calling, tool results sanitized before returning to the model, and `SYSTEM_PROMPT` safety rules.
+2. **Local deterministic planner** (default): parses constraints (price, ETA, spice, cuisine, quantity, Hinglish terms), calls the same tool functions, produces previews, handles multi-turn quantity/swap edits, preference memory, and confirmation gating with zero external calls.
+
+The web UI consumes `/api/chat` SSE events (`status`, `tool_call`, `tool_result`, `cart_update`, `preview`, `order_update`, `assistant_delta`, `final`) and renders a live tool trace and cart panel.
+
+## Eval methodology
+
+`scripts/run_evals.py` resets the SQLite DB, creates a fresh profile per intent, runs the agent loop (including simulated confirmation turns and high-value re-confirmation), and checks `expect` fields against the resulting cart/order/message. Metrics are written to `eval_results.json`.
+
+## Production considerations
+
+- Replace the shared SQLite connection with a Postgres pool and use `DATABASE_URL`.
+- Use a managed secret store for the demo password hash / JWT or opaque token signing key.
+- Rate-limit `/api/eval/token` and `/api/chat`; add request logging and per-user order quotas.
+- Run with gunicorn (multiple workers/threads) behind HTTPS so bearer tokens are never sent in cleartext.
