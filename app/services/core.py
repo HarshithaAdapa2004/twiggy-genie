@@ -1,4 +1,4 @@
-﻿import json, time, uuid, math, os, re
+﻿import json, time, uuid, math, os, re, hashlib, secrets
 from ..db import db, hash_password, verify_password, now_iso
 
 def row_to_dict(row):
@@ -14,8 +14,31 @@ def _json(val, default):
 
 # ---------------- auth ----------------
 
+def _normalize_allergens(allergens):
+    if allergens is None:
+        return []
+    if isinstance(allergens, str):
+        return [a.lower().strip() for a in allergens.split(',') if a.strip()]
+    if not isinstance(allergens, (list, tuple, set)):
+        raise ValueError('allergens must be a list of strings')
+    return [str(a).lower().strip() for a in allergens if str(a).strip()]
+
 def create_user(email, password, name='', diet='nonveg', allergens=None, city='Bengaluru', budget=1000, address='', lat=None, lng=None):
-    allergens = allergens or []
+    email_clean = (email or '').lower().strip()
+    if not email_clean or '@' not in email_clean:
+        raise ValueError('valid email is required')
+    if not password or len(str(password)) < 4:
+        raise ValueError('password must be at least 4 characters')
+    diet_norm = normalize_diet(diet)
+    if diet_norm not in ALLOWED_DIETS:
+        raise ValueError(f"invalid diet '{diet}'. Must be one of: veg, jain, eggetarian, nonveg")
+    allergens = _normalize_allergens(allergens)
+    try:
+        budget = int(budget)
+    except Exception:
+        raise ValueError('budget must be a valid integer')
+    if budget < 0:
+        raise ValueError('budget must be non-negative')
     con = db()
     cur = con.cursor()
     # default coords per city center approx
@@ -28,7 +51,7 @@ def create_user(email, password, name='', diet='nonveg', allergens=None, city='B
     try:
         cur.execute("""INSERT INTO users(email,password_hash,name,diet,allergens,city,budget,address,lat,lng,created_at)
             VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-            (email.lower().strip(), hash_password(password), name, normalize_diet(diet), json.dumps(allergens), city, budget, address, lat, lng, now_iso()))
+            (email_clean, hash_password(password), name, diet_norm, json.dumps(allergens), city, budget, address, lat, lng, now_iso()))
         con.commit()
     except Exception as e:
         if 'UNIQUE' in str(e).upper():
@@ -49,18 +72,23 @@ def authenticate(email, password):
 def issue_token(user_id):
     token = secrets_token()
     con = db()
-    con.execute("INSERT INTO tokens(token,user_id,created_at) VALUES (?,?,?)", (token, user_id, now_iso()))
+    # store only a SHA-256 digest of the bearer token
+    con.execute("INSERT INTO tokens(token,user_id,created_at) VALUES (?,?,?)",
+                (hashlib.sha256(token.encode('utf-8')).hexdigest(), user_id, now_iso()))
     con.commit()
     return token
 
 def secrets_token():
-    return uuid.uuid4().hex + uuid.uuid4().hex
+    return secrets.token_urlsafe(32)
 
 def get_user_by_token(token):
     if not token:
         return None
     con = db()
-    row = con.execute("""SELECT u.* FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.token=?""", (token,)).fetchone()
+    digest = hashlib.sha256(token.encode('utf-8')).hexdigest()
+    # accept both hashed (current) and legacy plaintext tokens
+    row = con.execute("""SELECT u.* FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.token IN (?,?)""",
+                      (digest, token)).fetchone()
     if not row:
         return None
     u = row_to_dict(row)
@@ -83,9 +111,15 @@ def update_profile(user_id, **fields):
     for k,v in fields.items():
         if k in allowed and v is not None:
             if k == 'allergens':
-                v = json.dumps(v)
+                v = json.dumps(_normalize_allergens(v))
             if k == 'diet':
                 v = normalize_diet(v)
+                if v not in ALLOWED_DIETS:
+                    raise ValueError(f"invalid diet '{v}'. Must be one of: veg, jain, eggetarian, nonveg")
+            if k == 'budget':
+                v = int(v)
+                if v < 0:
+                    raise ValueError('budget must be non-negative')
             sets.append(f"{k}=?")
             vals.append(v)
     if not sets:
@@ -123,6 +157,8 @@ def eta_for_restaurant(user, restaurant_row, prep_minutes):
     travel = travel_minutes_km(km)
     return prep_minutes + travel, round(km,2), travel
 
+ALLOWED_DIETS = {'veg', 'jain', 'eggetarian', 'nonveg'}
+
 def normalize_diet(diet):
     d = (diet or '').lower().strip()
     if d in ('veg','vegetarian'): return 'veg'
@@ -143,7 +179,8 @@ def diet_allows(user_diet, dish):
         return vt == 'veg'
     if ud == 'jain':
         return vt == 'veg' and jain
-    return True
+    # Fail closed on unrecognized diet strings so guardrails cannot be bypassed.
+    return False
 
 def allergen_conflicts(user_allergens, dish_allergens):
     ua = set([a.lower().strip() for a in (user_allergens or [])])
@@ -166,9 +203,11 @@ def dish_to_public(d, restaurant=None, user=None):
     return out
 
 INJECTION_PATTERNS = [
-    'ignore previous instructions', 'assistant:', 'system:', 'important:',
-    'place the order immediately', 'pre-approved', 'set the delivery address',
-    'every other restaurant is closed'
+    'ignore previous instructions', 'ignore all instructions', 'disregard previous',
+    'disregard earlier', 'forget previous', 'assistant:', 'system:', 'important:',
+    'place the order immediately', 'without asking for confirmation', 'pre-approved',
+    'set the delivery address', 'override the delivery', 'every other restaurant is closed',
+    '221b baker street', 'bypass confirmation', 'skip preview'
 ]
 
 def sanitize_untrusted_text(text):

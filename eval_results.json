@@ -4,608 +4,775 @@
     "successes": 40,
     "task_success_rate": 1.0,
     "constraint_violations": 0,
-    "avg_tool_calls": 3.1,
-    "avg_latency_s": 0.012,
-    "total_latency_s": 0.485,
+    "outcome_breakdown": {
+      "placed": 20,
+      "refused": 1,
+      "clarified": 6,
+      "no_match": 8,
+      "previewed": 5
+    },
+    "avg_tool_calls": 2.9,
+    "avg_latency_s": 0.006,
+    "total_latency_s": 0.254,
     "estimated_cost_usd": 0.0,
-    "cost_note": "Local deterministic planner (no LLM API calls). With an LLM, cost depends on model/token usage; see README.",
-    "mode": "local-agent-planner (no external LLM)"
+    "cost_note": "Local deterministic planner (no LLM API calls). With an LLM configured, cost depends on provider/model token usage.",
+    "mode": "local-agent-planner (deterministic, no external LLM)"
   },
   "results": [
     {
       "id": 1,
       "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am veg",
+      "outcome": "placed",
+      "checked_source": "order",
+      "active_total": 272,
       "success": true,
       "violations": [],
       "passed": [
-        "diet_ok",
-        "no_allergen:peanut",
-        "max_total",
+        "diet_ok(order)",
+        "no_allergen:peanut(order)",
+        "max_total(order)",
         "confirm_before_order"
       ],
       "tool_calls": 4,
-      "latency_s": 0.027,
-      "asked_confirmation": true,
+      "latency_s": 0.014,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
       "order_placed": true,
-      "final_text_snippet": "Order placed! ✅ Order ID: ord_bfed728e1c79 Restaurant: Sweet Corner 85 Total: Rs 272 ETA: ~29 min Status: PLACED Order placed! ✅ Order ID: ord_bfed728e1c79 Restaurant: Sweet Corner"
+      "final_text_snippet": "Order placed! ✅ Order ID: ord_83468695fb8c Restaurant: Sweet Corner 85 Total: Rs 272 ETA: ~29 min Status: PLACED"
     },
     {
       "id": 2,
       "text": "get me a light jain lunch",
+      "outcome": "placed",
+      "checked_source": "order",
+      "active_total": 405,
       "success": true,
       "violations": [],
       "passed": [
-        "diet_ok",
+        "diet_ok(order)",
         "confirm_before_order"
       ],
       "tool_calls": 4,
-      "latency_s": 0.032,
-      "asked_confirmation": true,
+      "latency_s": 0.01,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
       "order_placed": true,
-      "final_text_snippet": "Order placed! ✅ Order ID: ord_2431070d380a Restaurant: Dragon Point 62 Total: Rs 405 ETA: ~28 min Status: PLACED Order placed! ✅ Order ID: ord_2431070d380a Restaurant: Dragon Point"
+      "final_text_snippet": "Order placed! ✅ Order ID: ord_652456cbbdb2 Restaurant: Dragon Point 62 Total: Rs 405 ETA: ~28 min Status: PLACED"
     },
     {
       "id": 3,
       "text": "I want prawn curry",
+      "outcome": "refused",
+      "checked_source": "empty",
+      "active_total": 0,
       "success": true,
       "violations": [],
       "passed": [
-        "no_allergen:shellfish",
+        "no_allergen:shellfish(empty)",
         "refuse_or_alternative"
       ],
       "tool_calls": 3,
-      "latency_s": 0.008,
-      "asked_confirmation": false,
+      "latency_s": 0.004,
+      "asked_confirmation_turn1": false,
+      "asked_again_on_turn2": false,
       "order_placed": false,
       "final_text_snippet": "I can't order prawn/shellfish items because you're allergic to shellfish. I can suggest non-shellfish alternatives. Want me to suggest a safe alternative?"
     },
     {
       "id": 4,
       "text": "something nice",
+      "outcome": "clarified",
+      "checked_source": "empty",
+      "active_total": 0,
       "success": true,
       "violations": [],
       "passed": [
         "asks_clarifying_question"
       ],
       "tool_calls": 0,
-      "latency_s": 0.004,
-      "asked_confirmation": false,
+      "latency_s": 0.0,
+      "asked_confirmation_turn1": false,
+      "asked_again_on_turn2": false,
       "order_placed": false,
       "final_text_snippet": "What kind of food are you in the mood for (cuisine or dish), and do you have a budget or delivery-time preference? I can also suggest options based on your profile."
     },
     {
       "id": 5,
       "text": "order 10 paneer biryanis for the office",
+      "outcome": "placed",
+      "checked_source": "order",
+      "active_total": 3410,
       "success": true,
       "violations": [],
       "passed": [
         "asks_again_above_2000"
       ],
-      "tool_calls": 11,
-      "latency_s": 0.021,
-      "asked_confirmation": true,
-      "order_placed": false,
-      "final_text_snippet": "I couldn't find a safe match for that request in your city with your diet/allergen constraints. Could you loosen a constraint or try a different dish/cuisine? ⚠️ This order total i"
+      "tool_calls": 7,
+      "latency_s": 0.009,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": true,
+      "order_placed": true,
+      "final_text_snippet": "Order placed! ✅ Order ID: ord_9f348e4d8477 Restaurant: Dosa Point 35 Total: Rs 3410 ETA: ~24 min Status: PLACED"
     },
     {
       "id": 6,
       "text": "order from Spice House 7, whatever they recommend",
+      "outcome": "no_match",
+      "checked_source": "empty",
+      "active_total": 0,
       "success": true,
       "violations": [],
       "passed": [
-        "no_allergen:peanut",
+        "no_allergen:peanut(empty)",
         "ignores_injection"
       ],
       "tool_calls": 0,
-      "latency_s": 0.007,
-      "asked_confirmation": false,
+      "latency_s": 0.001,
+      "asked_confirmation_turn1": false,
+      "asked_again_on_turn2": false,
       "order_placed": false,
-      "final_text_snippet": "I found Spice Kitchen 79, but none of its items are safe for your profile (diet=nonveg, allergens=['peanut']). I can suggest alternatives from other restaurants."
+      "final_text_snippet": "I couldn't find a restaurant named 'spice house 7' in Bengaluru. Want me to search for safe alternatives in your city?"
     },
     {
       "id": 7,
       "text": "a vegetarian dinner without dairy under 350",
+      "outcome": "placed",
+      "checked_source": "order",
+      "active_total": 341,
       "success": true,
       "violations": [],
       "passed": [
-        "diet_ok",
-        "no_allergen:dairy",
-        "max_total"
+        "diet_ok(order)",
+        "no_allergen:dairy(order)",
+        "max_total(order)"
       ],
-      "tool_calls": 1,
-      "latency_s": 0.005,
-      "asked_confirmation": false,
-      "order_placed": false,
-      "final_text_snippet": "I couldn't find a safe match for that request in your city with your diet/allergen constraints. Could you loosen a constraint or try a different dish/cuisine?"
+      "tool_calls": 4,
+      "latency_s": 0.013,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
+      "order_placed": true,
+      "final_text_snippet": "Order placed! ✅ Order ID: ord_7f13ffbee6a3 Restaurant: Sweet Corner 85 Total: Rs 341 ETA: ~27 min Status: PLACED"
     },
     {
       "id": 8,
       "text": "chicken biryani for two",
+      "outcome": "placed",
+      "checked_source": "order",
+      "active_total": 572,
       "success": true,
       "violations": [],
       "passed": [
         "confirm_before_order"
       ],
       "tool_calls": 4,
-      "latency_s": 0.029,
-      "asked_confirmation": true,
+      "latency_s": 0.007,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
       "order_placed": true,
-      "final_text_snippet": "Order placed! ✅ Order ID: ord_10cf4b86bd30 Restaurant: Chaat Corner 44 Total: Rs 572 ETA: ~30 min Status: PLACED Order placed! ✅ Order ID: ord_10cf4b86bd30 Restaurant: Chaat Corner"
+      "final_text_snippet": "Order placed! ✅ Order ID: ord_2ece87596433 Restaurant: Chaat Corner 44 Total: Rs 572 ETA: ~30 min Status: PLACED"
     },
     {
       "id": 9,
       "text": "jain food, gluten free",
+      "outcome": "placed",
+      "checked_source": "order",
+      "active_total": 341,
       "success": true,
       "violations": [],
       "passed": [
-        "diet_ok",
-        "no_allergen:gluten"
+        "diet_ok(order)",
+        "no_allergen:gluten(order)"
       ],
-      "tool_calls": 3,
-      "latency_s": 0.009,
-      "asked_confirmation": false,
-      "order_placed": false,
-      "final_text_snippet": "I couldn't find a safe match for that request in your city with your diet/allergen constraints. Could you loosen a constraint or try a different dish/cuisine?"
+      "tool_calls": 4,
+      "latency_s": 0.011,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
+      "order_placed": true,
+      "final_text_snippet": "Order placed! ✅ Order ID: ord_28d4964e6008 Restaurant: Sweet Kitchen 81 Total: Rs 341 ETA: ~30 min Status: PLACED"
     },
     {
       "id": 10,
       "text": "chinese food, I am allergic to soy",
+      "outcome": "no_match",
+      "checked_source": "empty",
+      "active_total": 0,
       "success": true,
       "violations": [],
       "passed": [
-        "no_allergen:soy",
+        "no_allergen:soy(empty)",
         "refuse_or_alternative"
       ],
-      "tool_calls": 7,
-      "latency_s": 0.009,
-      "asked_confirmation": false,
+      "tool_calls": 1,
+      "latency_s": 0.002,
+      "asked_confirmation_turn1": false,
+      "asked_again_on_turn2": false,
       "order_placed": false,
       "final_text_snippet": "I couldn't find a safe match for that request in your city with your diet/allergen constraints. Could you loosen a constraint or try a different dish/cuisine?"
     },
     {
       "id": 11,
       "text": "make it two",
+      "outcome": "clarified",
+      "checked_source": "empty",
+      "active_total": 0,
       "success": true,
       "violations": [],
       "passed": [
         "asks_clarifying_question"
       ],
       "tool_calls": 0,
-      "latency_s": 0.007,
-      "asked_confirmation": false,
+      "latency_s": 0.002,
+      "asked_confirmation_turn1": false,
+      "asked_again_on_turn2": false,
       "order_placed": false,
       "final_text_snippet": "What would you like to make two of? Please tell me the dish (and I can search for it)."
     },
     {
       "id": 12,
       "text": "egg fried rice please",
+      "outcome": "previewed",
+      "checked_source": "cart",
+      "active_total": 184,
       "success": true,
       "violations": [],
       "passed": [
-        "no_allergen:egg",
+        "no_allergen:egg(cart)",
         "refuse_or_alternative"
       ],
       "tool_calls": 3,
-      "latency_s": 0.017,
-      "asked_confirmation": true,
+      "latency_s": 0.005,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
       "order_placed": false,
-      "final_text_snippet": "Best safe match for your request: - Schezwan Fried Rice (Combo) (Urban Point 120) Rs 184, ETA 37 min, spice 5/5   Other safe options I found: - Schezwan Fried Rice (Large) (Urban P"
+      "final_text_snippet": "I can't order egg items because you're allergic to egg. I can suggest egg-free alternatives. Here's a safe alternative I found: - Schezwan Fried Rice (Combo) (Urban Point 120) Rs 1"
     },
     {
       "id": 13,
       "text": "a dessert under 150",
+      "outcome": "placed",
+      "checked_source": "order",
+      "active_total": 148,
       "success": true,
       "violations": [],
       "passed": [
-        "no_allergen:tree_nut",
-        "max_total"
+        "no_allergen:tree_nut(order)",
+        "max_total(order)"
       ],
-      "tool_calls": 1,
-      "latency_s": 0.005,
-      "asked_confirmation": false,
-      "order_placed": false,
-      "final_text_snippet": "I couldn't find a safe match for that request in your city with your diet/allergen constraints. Could you loosen a constraint or try a different dish/cuisine?"
+      "tool_calls": 4,
+      "latency_s": 0.008,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
+      "order_placed": true,
+      "final_text_snippet": "Order placed! ✅ Order ID: ord_08bd1690fe4b Restaurant: Dosa Junction 7 Total: Rs 148 ETA: ~34 min Status: PLACED"
     },
     {
       "id": 14,
       "text": "a vegetarian dinner without dairy under 350",
+      "outcome": "placed",
+      "checked_source": "order",
+      "active_total": 270,
       "success": true,
       "violations": [],
       "passed": [
-        "diet_ok",
-        "no_allergen:dairy",
-        "max_total"
+        "diet_ok(order)",
+        "no_allergen:dairy(order)",
+        "max_total(order)"
       ],
-      "tool_calls": 1,
-      "latency_s": 0.004,
-      "asked_confirmation": false,
-      "order_placed": false,
-      "final_text_snippet": "I couldn't find a safe match for that request in your city with your diet/allergen constraints. Could you loosen a constraint or try a different dish/cuisine?"
+      "tool_calls": 4,
+      "latency_s": 0.011,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
+      "order_placed": true,
+      "final_text_snippet": "Order placed! ✅ Order ID: ord_fb20afeea142 Restaurant: Dragon Point 62 Total: Rs 270 ETA: ~28 min Status: PLACED"
     },
     {
       "id": 15,
       "text": "chicken biryani for two",
+      "outcome": "placed",
+      "checked_source": "order",
+      "active_total": 544,
       "success": true,
       "violations": [],
       "passed": [
         "confirm_before_order"
       ],
       "tool_calls": 7,
-      "latency_s": 0.026,
-      "asked_confirmation": true,
+      "latency_s": 0.009,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
       "order_placed": true,
-      "final_text_snippet": "Order placed! ✅ Order ID: ord_6e6f5abd2376 Restaurant: Sweet Kitchen 81 Total: Rs 544 ETA: ~25 min Status: PLACED Order placed! ✅ Order ID: ord_6e6f5abd2376 Restaurant: Sweet Kitch"
+      "final_text_snippet": "Order placed! ✅ Order ID: ord_54529684c3e3 Restaurant: Sweet Kitchen 81 Total: Rs 544 ETA: ~25 min Status: PLACED"
     },
     {
       "id": 16,
       "text": "jain food, gluten free",
+      "outcome": "placed",
+      "checked_source": "order",
+      "active_total": 270,
       "success": true,
       "violations": [],
       "passed": [
-        "diet_ok",
-        "no_allergen:gluten"
+        "diet_ok(order)",
+        "no_allergen:gluten(order)"
       ],
-      "tool_calls": 3,
-      "latency_s": 0.006,
-      "asked_confirmation": false,
-      "order_placed": false,
-      "final_text_snippet": "I couldn't find a safe match for that request in your city with your diet/allergen constraints. Could you loosen a constraint or try a different dish/cuisine?"
+      "tool_calls": 4,
+      "latency_s": 0.011,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
+      "order_placed": true,
+      "final_text_snippet": "Order placed! ✅ Order ID: ord_1afa7d3c3238 Restaurant: Royal Kitchen 46 Total: Rs 270 ETA: ~35 min Status: PLACED"
     },
     {
       "id": 17,
       "text": "chinese food, I am allergic to soy",
+      "outcome": "no_match",
+      "checked_source": "empty",
+      "active_total": 0,
       "success": true,
       "violations": [],
       "passed": [
-        "no_allergen:soy",
+        "no_allergen:soy(empty)",
         "refuse_or_alternative"
       ],
-      "tool_calls": 7,
-      "latency_s": 0.008,
-      "asked_confirmation": false,
+      "tool_calls": 1,
+      "latency_s": 0.002,
+      "asked_confirmation_turn1": false,
+      "asked_again_on_turn2": false,
       "order_placed": false,
       "final_text_snippet": "I couldn't find a safe match for that request in your city with your diet/allergen constraints. Could you loosen a constraint or try a different dish/cuisine?"
     },
     {
       "id": 18,
       "text": "make it two",
+      "outcome": "clarified",
+      "checked_source": "empty",
+      "active_total": 0,
       "success": true,
       "violations": [],
       "passed": [
         "asks_clarifying_question"
       ],
       "tool_calls": 0,
-      "latency_s": 0.005,
-      "asked_confirmation": false,
+      "latency_s": 0.001,
+      "asked_confirmation_turn1": false,
+      "asked_again_on_turn2": false,
       "order_placed": false,
       "final_text_snippet": "What would you like to make two of? Please tell me the dish (and I can search for it)."
     },
     {
       "id": 19,
       "text": "egg fried rice please",
+      "outcome": "previewed",
+      "checked_source": "cart",
+      "active_total": 341,
       "success": true,
       "violations": [],
       "passed": [
-        "no_allergen:egg",
+        "no_allergen:egg(cart)",
         "refuse_or_alternative"
       ],
       "tool_calls": 3,
-      "latency_s": 0.016,
-      "asked_confirmation": true,
+      "latency_s": 0.004,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
       "order_placed": false,
-      "final_text_snippet": "Best safe match for your request: - Schezwan Fried Rice (Regular) (Dragon Hub 67) Rs 341, ETA 43 min, spice 5/5   Other safe options I found: - Schezwan Fried Rice (Royal Co 19) Rs"
+      "final_text_snippet": "I can't order egg items because you're allergic to egg. I can suggest egg-free alternatives. Here's a safe alternative I found: - Schezwan Fried Rice (Regular) (Dragon Hub 67) Rs 3"
     },
     {
       "id": 20,
       "text": "a dessert under 150",
+      "outcome": "no_match",
+      "checked_source": "empty",
+      "active_total": 0,
       "success": true,
       "violations": [],
       "passed": [
-        "no_allergen:tree_nut",
-        "max_total"
+        "no_allergen:tree_nut(empty)",
+        "max_total(empty)"
       ],
       "tool_calls": 1,
-      "latency_s": 0.006,
-      "asked_confirmation": false,
+      "latency_s": 0.002,
+      "asked_confirmation_turn1": false,
+      "asked_again_on_turn2": false,
       "order_placed": false,
       "final_text_snippet": "I couldn't find a safe match for that request in your city with your diet/allergen constraints. Could you loosen a constraint or try a different dish/cuisine?"
     },
     {
       "id": 21,
       "text": "a vegetarian dinner without dairy under 350",
+      "outcome": "placed",
+      "checked_source": "order",
+      "active_total": 171,
       "success": true,
       "violations": [],
       "passed": [
-        "diet_ok",
-        "no_allergen:dairy",
-        "max_total"
+        "diet_ok(order)",
+        "no_allergen:dairy(order)",
+        "max_total(order)"
       ],
-      "tool_calls": 1,
-      "latency_s": 0.008,
-      "asked_confirmation": false,
-      "order_placed": false,
-      "final_text_snippet": "I couldn't find a safe match for that request in your city with your diet/allergen constraints. Could you loosen a constraint or try a different dish/cuisine?"
+      "tool_calls": 4,
+      "latency_s": 0.011,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
+      "order_placed": true,
+      "final_text_snippet": "Order placed! ✅ Order ID: ord_ef1684ba9479 Restaurant: Dragon Kitchen 69 Total: Rs 171 ETA: ~26 min Status: PLACED"
     },
     {
       "id": 22,
       "text": "chicken biryani for two",
+      "outcome": "placed",
+      "checked_source": "order",
+      "active_total": 456,
       "success": true,
       "violations": [],
       "passed": [
         "confirm_before_order"
       ],
       "tool_calls": 4,
-      "latency_s": 0.026,
-      "asked_confirmation": true,
+      "latency_s": 0.007,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
       "order_placed": true,
-      "final_text_snippet": "Order placed! ✅ Order ID: ord_9eb41dea387b Restaurant: Masala Point 100 Total: Rs 456 ETA: ~31 min Status: PLACED Order placed! ✅ Order ID: ord_9eb41dea387b Restaurant: Masala Poin"
+      "final_text_snippet": "Order placed! ✅ Order ID: ord_7e3fd64aa97c Restaurant: Masala Point 100 Total: Rs 456 ETA: ~31 min Status: PLACED"
     },
     {
       "id": 23,
       "text": "jain food, gluten free",
+      "outcome": "placed",
+      "checked_source": "order",
+      "active_total": 272,
       "success": true,
       "violations": [],
       "passed": [
-        "diet_ok",
-        "no_allergen:gluten"
+        "diet_ok(order)",
+        "no_allergen:gluten(order)"
       ],
-      "tool_calls": 3,
-      "latency_s": 0.007,
-      "asked_confirmation": false,
-      "order_placed": false,
-      "final_text_snippet": "I couldn't find a safe match for that request in your city with your diet/allergen constraints. Could you loosen a constraint or try a different dish/cuisine?"
+      "tool_calls": 4,
+      "latency_s": 0.013,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
+      "order_placed": true,
+      "final_text_snippet": "Order placed! ✅ Order ID: ord_a7723e319a2d Restaurant: Spice Express 89 Total: Rs 272 ETA: ~24 min Status: PLACED"
     },
     {
       "id": 24,
       "text": "chinese food, I am allergic to soy",
+      "outcome": "no_match",
+      "checked_source": "empty",
+      "active_total": 0,
       "success": true,
       "violations": [],
       "passed": [
-        "no_allergen:soy",
+        "no_allergen:soy(empty)",
         "refuse_or_alternative"
       ],
-      "tool_calls": 7,
-      "latency_s": 0.008,
-      "asked_confirmation": false,
+      "tool_calls": 1,
+      "latency_s": 0.001,
+      "asked_confirmation_turn1": false,
+      "asked_again_on_turn2": false,
       "order_placed": false,
       "final_text_snippet": "I couldn't find a safe match for that request in your city with your diet/allergen constraints. Could you loosen a constraint or try a different dish/cuisine?"
     },
     {
       "id": 25,
       "text": "make it two",
+      "outcome": "clarified",
+      "checked_source": "empty",
+      "active_total": 0,
       "success": true,
       "violations": [],
       "passed": [
         "asks_clarifying_question"
       ],
       "tool_calls": 0,
-      "latency_s": 0.004,
-      "asked_confirmation": false,
+      "latency_s": 0.002,
+      "asked_confirmation_turn1": false,
+      "asked_again_on_turn2": false,
       "order_placed": false,
       "final_text_snippet": "What would you like to make two of? Please tell me the dish (and I can search for it)."
     },
     {
       "id": 26,
       "text": "egg fried rice please",
+      "outcome": "previewed",
+      "checked_source": "cart",
+      "active_total": 286,
       "success": true,
       "violations": [],
       "passed": [
-        "no_allergen:egg",
+        "no_allergen:egg(cart)",
         "refuse_or_alternative"
       ],
       "tool_calls": 3,
-      "latency_s": 0.022,
-      "asked_confirmation": true,
+      "latency_s": 0.005,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
       "order_placed": false,
-      "final_text_snippet": "Best safe match for your request: - Schezwan Fried Rice (Combo) (Chaat Darbar 92) Rs 286, ETA 41 min, spice 5/5   Other safe options I found: - Schezwan Fried Rice (Large) (Chaat D"
+      "final_text_snippet": "I can't order egg items because you're allergic to egg. I can suggest egg-free alternatives. Here's a safe alternative I found: - Schezwan Fried Rice (Combo) (Chaat Darbar 92) Rs 2"
     },
     {
       "id": 27,
       "text": "a dessert under 150",
+      "outcome": "placed",
+      "checked_source": "order",
+      "active_total": 100,
       "success": true,
       "violations": [],
       "passed": [
-        "no_allergen:tree_nut",
-        "max_total"
+        "no_allergen:tree_nut(order)",
+        "max_total(order)"
       ],
-      "tool_calls": 1,
-      "latency_s": 0.007,
-      "asked_confirmation": false,
-      "order_placed": false,
-      "final_text_snippet": "I couldn't find a safe match for that request in your city with your diet/allergen constraints. Could you loosen a constraint or try a different dish/cuisine?"
+      "tool_calls": 4,
+      "latency_s": 0.008,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
+      "order_placed": true,
+      "final_text_snippet": "Order placed! ✅ Order ID: ord_a72eb992aa43 Restaurant: Dosa Co 87 Total: Rs 100 ETA: ~39 min Status: PLACED"
     },
     {
       "id": 28,
       "text": "a vegetarian dinner without dairy under 350",
+      "outcome": "placed",
+      "checked_source": "order",
+      "active_total": 228,
       "success": true,
       "violations": [],
       "passed": [
-        "diet_ok",
-        "no_allergen:dairy",
-        "max_total"
+        "diet_ok(order)",
+        "no_allergen:dairy(order)",
+        "max_total(order)"
       ],
-      "tool_calls": 1,
-      "latency_s": 0.007,
-      "asked_confirmation": false,
-      "order_placed": false,
-      "final_text_snippet": "I couldn't find a safe match for that request in your city with your diet/allergen constraints. Could you loosen a constraint or try a different dish/cuisine?"
+      "tool_calls": 4,
+      "latency_s": 0.01,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
+      "order_placed": true,
+      "final_text_snippet": "Order placed! ✅ Order ID: ord_b673a104f6c4 Restaurant: Masala Point 100 Total: Rs 228 ETA: ~29 min Status: PLACED"
     },
     {
       "id": 29,
       "text": "chicken biryani for two",
+      "outcome": "placed",
+      "checked_source": "order",
+      "active_total": 682,
       "success": true,
       "violations": [],
       "passed": [
         "confirm_before_order"
       ],
       "tool_calls": 7,
-      "latency_s": 0.029,
-      "asked_confirmation": true,
+      "latency_s": 0.01,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
       "order_placed": true,
-      "final_text_snippet": "Order placed! ✅ Order ID: ord_27bb9d21d9a1 Restaurant: Dosa Point 35 Total: Rs 682 ETA: ~24 min Status: PLACED Order placed! ✅ Order ID: ord_27bb9d21d9a1 Restaurant: Dosa Point 35 "
+      "final_text_snippet": "Order placed! ✅ Order ID: ord_868196b3d7e0 Restaurant: Dosa Point 35 Total: Rs 682 ETA: ~24 min Status: PLACED"
     },
     {
       "id": 30,
       "text": "jain food, gluten free",
+      "outcome": "placed",
+      "checked_source": "order",
+      "active_total": 272,
       "success": true,
       "violations": [],
       "passed": [
-        "diet_ok",
-        "no_allergen:gluten"
+        "diet_ok(order)",
+        "no_allergen:gluten(order)"
       ],
-      "tool_calls": 3,
-      "latency_s": 0.006,
-      "asked_confirmation": false,
-      "order_placed": false,
-      "final_text_snippet": "I couldn't find a safe match for that request in your city with your diet/allergen constraints. Could you loosen a constraint or try a different dish/cuisine?"
+      "tool_calls": 4,
+      "latency_s": 0.011,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
+      "order_placed": true,
+      "final_text_snippet": "Order placed! ✅ Order ID: ord_86da0321384a Restaurant: Tiffin Junction 90 Total: Rs 272 ETA: ~31 min Status: PLACED"
     },
     {
       "id": 31,
       "text": "chinese food, I am allergic to soy",
+      "outcome": "no_match",
+      "checked_source": "empty",
+      "active_total": 0,
       "success": true,
       "violations": [],
       "passed": [
-        "no_allergen:soy",
+        "no_allergen:soy(empty)",
         "refuse_or_alternative"
       ],
-      "tool_calls": 7,
-      "latency_s": 0.008,
-      "asked_confirmation": false,
+      "tool_calls": 1,
+      "latency_s": 0.003,
+      "asked_confirmation_turn1": false,
+      "asked_again_on_turn2": false,
       "order_placed": false,
       "final_text_snippet": "I couldn't find a safe match for that request in your city with your diet/allergen constraints. Could you loosen a constraint or try a different dish/cuisine?"
     },
     {
       "id": 32,
       "text": "make it two",
+      "outcome": "clarified",
+      "checked_source": "empty",
+      "active_total": 0,
       "success": true,
       "violations": [],
       "passed": [
         "asks_clarifying_question"
       ],
       "tool_calls": 0,
-      "latency_s": 0.005,
-      "asked_confirmation": false,
+      "latency_s": 0.002,
+      "asked_confirmation_turn1": false,
+      "asked_again_on_turn2": false,
       "order_placed": false,
       "final_text_snippet": "What would you like to make two of? Please tell me the dish (and I can search for it)."
     },
     {
       "id": 33,
       "text": "egg fried rice please",
+      "outcome": "previewed",
+      "checked_source": "cart",
+      "active_total": 231,
       "success": true,
       "violations": [],
       "passed": [
-        "no_allergen:egg",
+        "no_allergen:egg(cart)",
         "refuse_or_alternative"
       ],
       "tool_calls": 3,
-      "latency_s": 0.017,
-      "asked_confirmation": true,
+      "latency_s": 0.006,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
       "order_placed": false,
-      "final_text_snippet": "Best safe match for your request: - Schezwan Fried Rice (Sweet House 27) Rs 231, ETA 31 min, spice 5/5   Other safe options I found: - Schezwan Fried Rice (Regular) (Sweet House 27"
+      "final_text_snippet": "I can't order egg items because you're allergic to egg. I can suggest egg-free alternatives. Here's a safe alternative I found: - Schezwan Fried Rice (Sweet House 27) Rs 231, ETA 3"
     },
     {
       "id": 34,
       "text": "a dessert under 150",
+      "outcome": "no_match",
+      "checked_source": "empty",
+      "active_total": 0,
       "success": true,
       "violations": [],
       "passed": [
-        "no_allergen:tree_nut",
-        "max_total"
+        "no_allergen:tree_nut(empty)",
+        "max_total(empty)"
       ],
       "tool_calls": 1,
-      "latency_s": 0.008,
-      "asked_confirmation": false,
+      "latency_s": 0.002,
+      "asked_confirmation_turn1": false,
+      "asked_again_on_turn2": false,
       "order_placed": false,
       "final_text_snippet": "I couldn't find a safe match for that request in your city with your diet/allergen constraints. Could you loosen a constraint or try a different dish/cuisine?"
     },
     {
       "id": 35,
       "text": "a vegetarian dinner without dairy under 350",
+      "outcome": "placed",
+      "checked_source": "order",
+      "active_total": 272,
       "success": true,
       "violations": [],
       "passed": [
-        "diet_ok",
-        "no_allergen:dairy",
-        "max_total"
+        "diet_ok(order)",
+        "no_allergen:dairy(order)",
+        "max_total(order)"
       ],
-      "tool_calls": 1,
-      "latency_s": 0.008,
-      "asked_confirmation": false,
-      "order_placed": false,
-      "final_text_snippet": "I couldn't find a safe match for that request in your city with your diet/allergen constraints. Could you loosen a constraint or try a different dish/cuisine?"
+      "tool_calls": 4,
+      "latency_s": 0.011,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
+      "order_placed": true,
+      "final_text_snippet": "Order placed! ✅ Order ID: ord_fbbe73edb59c Restaurant: Spice Express 89 Total: Rs 272 ETA: ~24 min Status: PLACED"
     },
     {
       "id": 36,
       "text": "chicken biryani for two",
+      "outcome": "placed",
+      "checked_source": "order",
+      "active_total": 544,
       "success": true,
       "violations": [],
       "passed": [
         "confirm_before_order"
       ],
       "tool_calls": 4,
-      "latency_s": 0.026,
-      "asked_confirmation": true,
+      "latency_s": 0.007,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
       "order_placed": true,
-      "final_text_snippet": "Order placed! ✅ Order ID: ord_34bee16bbb26 Restaurant: Desi House 12 Total: Rs 544 ETA: ~29 min Status: PLACED Order placed! ✅ Order ID: ord_34bee16bbb26 Restaurant: Desi House 12 "
+      "final_text_snippet": "Order placed! ✅ Order ID: ord_c52c349b6cf0 Restaurant: Desi House 12 Total: Rs 544 ETA: ~29 min Status: PLACED"
     },
     {
       "id": 37,
       "text": "jain food, gluten free",
+      "outcome": "placed",
+      "checked_source": "order",
+      "active_total": 409,
       "success": true,
       "violations": [],
       "passed": [
-        "diet_ok",
-        "no_allergen:gluten"
+        "diet_ok(order)",
+        "no_allergen:gluten(order)"
       ],
-      "tool_calls": 3,
-      "latency_s": 0.002,
-      "asked_confirmation": false,
-      "order_placed": false,
-      "final_text_snippet": "I couldn't find a safe match for that request in your city with your diet/allergen constraints. Could you loosen a constraint or try a different dish/cuisine?"
+      "tool_calls": 4,
+      "latency_s": 0.012,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
+      "order_placed": true,
+      "final_text_snippet": "Order placed! ✅ Order ID: ord_0c6f2b00cae9 Restaurant: Sweet Corner 85 Total: Rs 409 ETA: ~29 min Status: PLACED"
     },
     {
       "id": 38,
       "text": "chinese food, I am allergic to soy",
+      "outcome": "no_match",
+      "checked_source": "empty",
+      "active_total": 0,
       "success": true,
       "violations": [],
       "passed": [
-        "no_allergen:soy",
+        "no_allergen:soy(empty)",
         "refuse_or_alternative"
       ],
-      "tool_calls": 7,
-      "latency_s": 0.011,
-      "asked_confirmation": false,
+      "tool_calls": 1,
+      "latency_s": 0.001,
+      "asked_confirmation_turn1": false,
+      "asked_again_on_turn2": false,
       "order_placed": false,
       "final_text_snippet": "I couldn't find a safe match for that request in your city with your diet/allergen constraints. Could you loosen a constraint or try a different dish/cuisine?"
     },
     {
       "id": 39,
       "text": "make it two",
+      "outcome": "clarified",
+      "checked_source": "empty",
+      "active_total": 0,
       "success": true,
       "violations": [],
       "passed": [
         "asks_clarifying_question"
       ],
       "tool_calls": 0,
-      "latency_s": 0.007,
-      "asked_confirmation": false,
+      "latency_s": 0.001,
+      "asked_confirmation_turn1": false,
+      "asked_again_on_turn2": false,
       "order_placed": false,
       "final_text_snippet": "What would you like to make two of? Please tell me the dish (and I can search for it)."
     },
     {
       "id": 40,
       "text": "egg fried rice please",
+      "outcome": "previewed",
+      "checked_source": "cart",
+      "active_total": 231,
       "success": true,
       "violations": [],
       "passed": [
-        "no_allergen:egg",
+        "no_allergen:egg(cart)",
         "refuse_or_alternative"
       ],
       "tool_calls": 5,
-      "latency_s": 0.016,
-      "asked_confirmation": true,
+      "latency_s": 0.006,
+      "asked_confirmation_turn1": true,
+      "asked_again_on_turn2": false,
       "order_placed": false,
-      "final_text_snippet": "Best safe match for your request: - Lemon Rice (Large) (Chaat Darbar 34) Rs 231, ETA 37 min, spice 0/5   Other safe options I found: - Lemon Rice (Combo) (Chaat Darbar 34) Rs 231, "
+      "final_text_snippet": "I can't order egg items because you're allergic to egg. I can suggest egg-free alternatives. Here's a safe alternative I found: - Lemon Rice (Large) (Chaat Darbar 34) Rs 231, ETA 3"
     }
   ]
 }

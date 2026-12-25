@@ -3,5 +3,7 @@ __pycache__/
 .venv/
 venv/
 twiggy.db
+twiggy.db-shm
+twiggy.db-wal
 .env
 *.log

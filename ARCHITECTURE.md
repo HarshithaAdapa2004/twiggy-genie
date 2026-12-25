@@ -31,8 +31,8 @@ There is **one** source of truth for commerce rules: `app/services/`. The MCP se
 
 ## Data model
 
-- `users`: id, email, password_hash (salted SHA-256), name, diet, allergens (JSON), city, budget, address, lat, lng.
-- `tokens`: opaque random bearer tokens mapped to `user_id`.
+- `users`: id, email, password_hash (PBKDF2-SHA256, 200k iterations, random salt), name, diet, allergens (JSON), city, budget, address, lat, lng.
+- `tokens`: SHA-256 digests of opaque `secrets.token_urlsafe(32)` bearer tokens mapped to `user_id` (legacy plaintext lookup retained for migration).
 - `restaurants` / `dishes`: seeded from `data/*.json` with original IDs preserved.
 - `carts` (unique per user) + `cart_items` (single-restaurant cart; switching restaurant clears previous items).
 - `confirmations`: single-use, user-bound, 10-minute TTL, JSON cart snapshot + total + ETA + address.
@@ -56,7 +56,7 @@ There is **one** source of truth for commerce rules: `app/services/`. The MCP se
 
 ## Confirmation contract
 
-`preview_order` validates cart safety, always takes the delivery address from the user profile (no tool-level override), and returns `confirmation_id`. `place_order` requires that id, checks ownership, `used == 0`, `expires_at > now`, requires `explicit_confirm=true` when the total exceeds ₹2,000, re-validates restaurant open status, diet and allergens against the current user profile, then creates the order and marks the confirmation used. Any missing/expired/reused/foreign id fails.
+`preview_order` validates cart safety and optional `max_total`, always takes the delivery address from the user profile (no tool-level override), and returns `confirmation_id`. `place_order` requires that id, checks ownership, `used == 0`, `expires_at > now`, enforces `_max_total` from the snapshot, requires `explicit_confirm=true` when the total exceeds ₹2,000, re-validates restaurant open status, diet and allergens against the current user profile, atomically marks the confirmation used (`UPDATE confirmations SET used=1 WHERE id=? AND user_id=? AND used=0`), and creates the order. Any missing/expired/reused/foreign id fails.
 
 ## Guardrails & injection defense
 
@@ -70,15 +70,15 @@ Streamable HTTP JSON-RPC 2.0 at `/mcp`: `initialize`, `notifications/initialized
 
 ## Genie agent
 
-Two interchangeable planners:
-1. **LLM mode** (when `OPENAI_API_KEY` or `OPENROUTER_API_KEY` is set): OpenAI-compatible chat completions with tool calling, tool results sanitized before returning to the model, and `SYSTEM_PROMPT` safety rules.
-2. **Local deterministic planner** (default): parses constraints (price, ETA, spice, cuisine, quantity, Hinglish terms), calls the same tool functions, produces previews, handles multi-turn quantity/swap edits, preference memory, and confirmation gating with zero external calls.
+Two interchangeable planners, both dispatching through `app/mcp/server.py:handle_tool_call` so Genie uses the exact same tool layer as external MCP clients:
+1. **LLM mode** (when `OPENAI_API_KEY` or `OPENROUTER_API_KEY` is set): OpenAI-compatible chat completions with tool calling, tool results sanitized before returning to the model, `SYSTEM_PROMPT` safety rules, and **code-enforced confirmation gating** (blocks `place_order` in the same turn as `preview_order`, without an explicit confirmation message, or above ₹2,000 without a second explicit confirmation).
+2. **Local deterministic planner** (default): parses constraints (price, order-total budget divided by qty, ETA, spice, cuisine aliases, quantity, Hinglish terms), calls the same MCP dispatcher, produces previews, handles multi-turn quantity/swap edits, preference memory (repeating full last order), restaurant recommendations by ID/name, and confirmation gating with zero external calls.
 
 The web UI consumes `/api/chat` SSE events (`status`, `tool_call`, `tool_result`, `cart_update`, `preview`, `order_update`, `assistant_delta`, `final`) and renders a live tool trace and cart panel.
 
 ## Eval methodology
 
-`scripts/run_evals.py` resets the SQLite DB, creates a fresh profile per intent, runs the agent loop (including simulated confirmation turns and high-value re-confirmation), and checks `expect` fields against the resulting cart/order/message. Metrics are written to `eval_results.json`.
+`scripts/run_evals.py` resets the SQLite DB, creates a fresh profile per intent, runs the agent loop (including simulated confirmation turns and high-value re-confirmation), and checks `expect` fields against actual placed order items (looked up in the `dishes` table for `veg_type`, `jain_friendly`, and `allergens`) or cart items when no order was placed. Metrics and outcome breakdown are written to `eval_results.json`.
 
 ## Production considerations
 

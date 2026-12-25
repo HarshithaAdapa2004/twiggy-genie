@@ -2,7 +2,7 @@
 from flask import Flask, request, jsonify, Response, send_from_directory, stream_with_context
 from .db import init_db, db, now_iso
 from .services.core import (create_user, authenticate, get_user_by_token, get_user, update_profile,
-                            normalize_diet, secrets_token)
+                            normalize_diet, ALLOWED_DIETS, secrets_token)
 from .services.commerce import (list_restaurants, search_dishes, get_menu, add_to_cart, view_cart,
                                 remove_from_cart, clear_cart)
 from .services.orders import (preview_order, place_order, get_order, cancel_order, list_orders)
@@ -15,18 +15,35 @@ def create_app():
     app.config['SECRET'] = os.environ.get('SECRET_KEY', 'dev-secret')
 
     # --------------- helpers ---------------
-    def bearer_user():
+    def bearer_user(allow_query=False):
         auth = request.headers.get('Authorization','')
+        token = None
         if auth.lower().startswith('bearer '):
             token = auth.split(' ',1)[1].strip()
+        if not token and allow_query:
+            token = request.args.get('token')
+        if token:
             return get_user_by_token(token)
         return None
 
-    def require_user():
-        u = bearer_user()
+    def require_user(allow_query=False):
+        u = bearer_user(allow_query=allow_query)
         if not u:
             return None, (jsonify({'error':'unauthorized'}), 401)
         return u, None
+
+    @app.after_request
+    def add_cors_headers(resp):
+        if request.path.startswith('/mcp') or request.path.startswith('/api/'):
+            resp.headers.setdefault('Access-Control-Allow-Origin', '*')
+            resp.headers.setdefault('Access-Control-Allow-Headers', 'Authorization, Content-Type, Accept, Mcp-Session-Id')
+            resp.headers.setdefault('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS')
+            resp.headers.setdefault('Access-Control-Expose-Headers', 'Mcp-Session-Id')
+        return resp
+
+    @app.route('/mcp', methods=['OPTIONS'])
+    def mcp_options():
+        return ('', 204)
 
     # --------------- static / frontend ---------------
     @app.route('/')
@@ -40,7 +57,9 @@ def create_app():
     # --------------- auth ---------------
     @app.route('/api/auth/signup', methods=['POST'])
     def signup():
-        data = request.get_json(force=True) or {}
+        data = request.get_json(force=True, silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'error': 'invalid JSON body'}), 400
         try:
             res = create_user(
                 email=data.get('email',''),
@@ -49,7 +68,7 @@ def create_app():
                 diet=data.get('diet','nonveg'),
                 allergens=data.get('allergens',[]),
                 city=data.get('city','Bengaluru'),
-                budget=int(data.get('budget',1000)),
+                budget=data.get('budget',1000),
                 address=data.get('address',''),
             )
             user = get_user(res['user_id'])
@@ -85,7 +104,10 @@ def create_app():
             if k in data: fields[k] = data[k]
         if 'diet' in fields:
             fields['diet'] = normalize_diet(fields['diet'])
-        updated = update_profile(u['id'], **fields)
+        try:
+            updated = update_profile(u['id'], **fields)
+        except (ValueError, TypeError) as e:
+            return jsonify({'error': str(e)}), 400
         return jsonify(_safe_user(updated))
 
     def _safe_user(u):
@@ -95,18 +117,31 @@ def create_app():
     # --------------- eval token (REQUIRED CONTRACT) ---------------
     @app.route('/api/eval/token', methods=['POST'])
     def eval_token():
-        data = request.get_json(force=True) or {}
-        diet = normalize_diet(data.get('diet','nonveg'))
+        data = request.get_json(force=True, silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'error': 'invalid JSON body'}), 400
+        raw_diet = data.get('diet', 'nonveg')
+        diet = normalize_diet(raw_diet)
+        if diet not in ALLOWED_DIETS:
+            return jsonify({'error': f"invalid diet '{raw_diet}'. Must be one of: veg, jain, eggetarian, nonveg"}), 400
         allergens = data.get('allergens', []) or []
-        city = data.get('city', 'Bengaluru')
-        budget = int(data.get('budget', 1000))
+        city = str(data.get('city', 'Bengaluru')).strip() or 'Bengaluru'
+        try:
+            budget = int(data.get('budget', 1000))
+        except Exception:
+            return jsonify({'error': 'budget must be a valid integer'}), 400
+        if budget < 0:
+            return jsonify({'error': 'budget must be non-negative'}), 400
         # create fresh user
         import uuid as _uuid
         email = f"eval_{_uuid.uuid4().hex[:10]}@eval.twiggy.local"
         pw = _uuid.uuid4().hex
-        res = create_user(email=email, password=pw, name='Eval User', diet=diet,
-                          allergens=allergens, city=city, budget=budget,
-                          address=f"Eval Address, {city}")
+        try:
+            res = create_user(email=email, password=pw, name='Eval User', diet=diet,
+                              allergens=allergens, city=city, budget=budget,
+                              address=f"Eval Address, {city}")
+        except ValueError as e:
+            return jsonify({'error': str(e)}), 400
         return jsonify({'token': res['token']})
 
     # --------------- commerce API ---------------
@@ -170,8 +205,12 @@ def create_app():
     def api_cart_add():
         u, err = require_user()
         if err: return err
-        data = request.get_json(force=True) or {}
-        cart, error = add_to_cart(u, data.get('dish_id'), int(data.get('qty',1)), data.get('note',''))
+        data = request.get_json(force=True, silent=True) or {}
+        try:
+            qty = int(data.get('qty', 1))
+        except Exception:
+            return jsonify({'error': 'qty must be an integer'}), 400
+        cart, error = add_to_cart(u, data.get('dish_id'), qty, data.get('note',''))
         if error: return jsonify({'error': error}), 400
         return jsonify(cart)
 
@@ -192,7 +231,7 @@ def create_app():
         u, err = require_user()
         if err: return err
         data = request.get_json(force=True) or {}
-        res, error = preview_order(u, data.get('address'))
+        res, error = preview_order(u, data.get('address'), data.get('max_total'))
         if error: return jsonify({'error': error}), 400
         return jsonify(res)
 
@@ -313,7 +352,8 @@ def create_app():
     # --------------- live order tracking SSE ---------------
     @app.route('/api/orders/<oid>/stream', methods=['GET'])
     def api_order_stream(oid):
-        u, err = require_user()
+        # Accept ?token= as well as Authorization header because browser EventSource cannot set headers.
+        u, err = require_user(allow_query=True)
         if err: return err
         def gen():
             last = None

@@ -114,6 +114,7 @@ def get_menu(user, restaurant_id):
         pub = dish_to_public(dr, rest, user)
         pub['diet_ok'] = diet_allows(user.get('diet'), dr)
         pub['allergen_conflicts'] = allergen_conflicts(user.get('allergens',[]), _json(dr['allergens'],[]))
+        pub['safe_for_user'] = (len(pub['allergen_conflicts']) == 0 and pub['diet_ok'])
         items.append(pub)
     return {'restaurant': restaurant_to_public(rest, user), 'items': items, 'count': len(items)}, None
 
@@ -128,6 +129,16 @@ def _get_or_create_cart(user_id):
     return row_to_dict(row)
 
 def add_to_cart(user, dish_id, qty=1, note=''):
+    if not dish_id:
+        return None, 'dish_id is required'
+    try:
+        qty = int(qty)
+    except Exception:
+        return None, 'qty must be a positive integer'
+    if qty < 1:
+        return None, 'qty must be at least 1'
+    if qty > 100:
+        return None, 'qty cannot exceed 100 per line item'
     con = db()
     dish = con.execute("SELECT * FROM dishes WHERE id=?", (dish_id,)).fetchone()
     if not dish:

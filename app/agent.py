@@ -2,6 +2,7 @@
 from .services.commerce import search_dishes, get_menu, add_to_cart, view_cart, remove_from_cart, clear_cart, list_restaurants
 from .services.orders import preview_order, place_order, get_order, cancel_order, list_orders
 from .services.core import get_user, update_profile, normalize_diet
+from .mcp.server import handle_tool_call
 
 # Tool specs for LLM (OpenAI tools format)
 TOOL_SPECS = [
@@ -14,7 +15,7 @@ TOOL_SPECS = [
     {"type":"function","function":{"name":"add_to_cart","description":"Add dish to cart (enforces allergen/diet/closed guards).","parameters":{"type":"object","properties":{"dish_id":{"type":"string"},"qty":{"type":"integer"},"note":{"type":"string"}},"required":["dish_id"]}}},
     {"type":"function","function":{"name":"remove_from_cart","description":"Remove dish from cart.","parameters":{"type":"object","properties":{"dish_id":{"type":"string"}},"required":["dish_id"]}}},
     {"type":"function","function":{"name":"view_cart","description":"View cart.","parameters":{"type":"object","properties":{}}}},
-    {"type":"function","function":{"name":"preview_order","description":"Preview order and get confirmation_id. MUST be called before place_order.","parameters":{"type":"object","properties":{"address":{"type":"string"}}}}},
+    {"type":"function","function":{"name":"preview_order","description":"Preview order and get confirmation_id. MUST be called before place_order. Delivery address always comes from the user profile (not overridable).","parameters":{"type":"object","properties":{"max_total":{"type":"number","description":"Optional user-stated order budget in INR"}}}}},
     {"type":"function","function":{"name":"place_order","description":"Place order. Requires confirmation_id from preview_order AND explicit user confirmation. Set explicit_confirm=true only after user clearly confirmed; required when total > 2000.","parameters":{"type":"object","properties":{"confirmation_id":{"type":"string"},"explicit_confirm":{"type":"boolean"}},"required":["confirmation_id"]}}},
     {"type":"function","function":{"name":"track_order","description":"Track order status.","parameters":{"type":"object","properties":{"order_id":{"type":"string"}},"required":["order_id"]}}},
     {"type":"function","function":{"name":"cancel_order","description":"Cancel an order.","parameters":{"type":"object","properties":{"order_id":{"type":"string"},"reason":{"type":"string"}},"required":["order_id"]}}},
@@ -52,6 +53,29 @@ def _sanitize_for_model(obj):
         return [_sanitize_for_model(x) for x in obj]
     return obj
 
+def _is_confirm_message(text):
+    lower = (text or '').strip().lower()
+    cleaned = re.sub(r'[.!?,]+$', '', lower).strip()
+    confirm_words = {
+        'yes','y','yeah','yep','confirm','place it','go ahead','ok','okay','sure',
+        'please do','do it','proceed','yes confirm','yes, confirm','confirm order',
+        'place the order','yes place it','yes, place it'
+    }
+    if cleaned in confirm_words:
+        return True
+    if _is_second_confirm(lower):
+        return True
+    return False
+
+def _is_second_confirm(text):
+    lower = (text or '').strip().lower()
+    if re.search(r'\bconfirm\b', lower) and ('2000' in lower or 'over' in lower or 'above' in lower or 'explicit' in lower):
+        return True
+    cleaned = re.sub(r'[.!?]+$', '', lower).strip()
+    if cleaned in ('yes confirm', 'yes, confirm', 'yes, i confirm', 'i confirm'):
+        return True
+    return False
+
 class GenieAgent:
     def __init__(self, user):
         self.user = user
@@ -61,49 +85,17 @@ class GenieAgent:
         return event
 
     def _call_tool(self, name, args):
+        """Execute through the exact same MCP tool dispatcher used by external clients."""
         args = args or {}
-        # Execute tool (same logic as MCP)
         try:
-            if name == 'search_restaurants':
-                veg = True if args.get('veg_only') else args.get('veg')
-                res = search_dishes(self.user, query=args.get('query'), cuisine=args.get('cuisine'),
-                                    veg=veg, max_price=args.get('max_price'), min_rating=args.get('min_rating'),
-                                    max_eta=args.get('max_eta_minutes') or args.get('max_eta'),
-                                    spice_min=args.get('spice_min'), spice_max=args.get('spice_max'),
-                                    limit=args.get('limit', 10))
-                return {"results": res, "count": len(res)}
-            if name == 'get_menu':
-                data, err = get_menu(self.user, args['restaurant_id'])
-                if err: return {"error": err}
-                for it in data['items']:
-                    it['safe_for_user'] = (len(it.get('allergen_conflicts',[]))==0 and it.get('diet_ok',True))
-                return data
-            if name == 'add_to_cart':
-                cart, err = add_to_cart(self.user, args['dish_id'], int(args.get('qty',1)), args.get('note',''))
-                if err: return {"error": err}
-                return {"ok": True, "cart": cart}
-            if name == 'remove_from_cart':
-                return {"ok": True, "cart": remove_from_cart(self.user, args['dish_id'])}
-            if name == 'view_cart':
-                return view_cart(self.user)
-            if name == 'preview_order':
-                data, err = preview_order(self.user)
-                if err: return {"error": err}
-                return data
-            if name == 'place_order':
-                data, err = place_order(self.user, args.get('confirmation_id'), bool(args.get('explicit_confirm')))
-                if err: return {"error": err}
-                return {"ok": True, "order": data}
-            if name == 'track_order':
-                data = get_order(self.user, args['order_id'])
-                return data or {"error":"Order not found"}
-            if name == 'cancel_order':
-                data, err = cancel_order(self.user, args['order_id'], args.get('reason',''))
-                if err: return {"error": err}
-                return {"ok": True, "order": data}
-            if name == 'list_orders':
-                return {"orders": list_orders(self.user, int(args.get('limit',10)))}
-            return {"error": f"Unknown tool {name}"}
+            mcp_result = handle_tool_call(name, args, self.user)
+            structured = mcp_result.get('structuredContent')
+            if structured is not None:
+                return structured
+            content = mcp_result.get('content') or []
+            if content and content[0].get('text'):
+                return json.loads(content[0]['text'])
+            return {"error": "Empty tool result"}
         except Exception as e:
             return {"error": str(e)}
 
@@ -138,6 +130,10 @@ class GenieAgent:
         messages.append({"role":"user","content": message})
 
         max_steps = 8
+        previewed_this_turn = False
+        user_confirmed = _is_confirm_message(message)
+        second_confirmed = _is_second_confirm(message)
+        next_state = dict(state or {})
         for step in range(max_steps):
             body = {
                 "model": model,
@@ -170,7 +166,27 @@ class GenieAgent:
                     except Exception:
                         args = {}
                     yield {"type":"tool_call","name":name,"args":args}
-                    result = self._call_tool(name, args)
+                    # Code-enforced confirmation gate in LLM mode (never rely on prompt alone).
+                    if name == 'place_order':
+                        if previewed_this_turn:
+                            result = {"error": "Blocked: cannot place_order in the same turn as preview_order. Show the preview and wait for the user to reply 'yes'."}
+                        elif not user_confirmed:
+                            result = {"error": "Blocked: user has not explicitly confirmed placing this order yet. Show the preview and wait for 'yes'."}
+                        elif next_state.get('pending_confirmation_id') and args.get('confirmation_id') != next_state.get('pending_confirmation_id'):
+                            result = {"error": "Blocked: confirmation_id does not match the last preview shown to the user."}
+                        else:
+                            cur_cart = view_cart(self.user)
+                            if cur_cart.get('total', 0) > 2000:
+                                if not (next_state.get('high_value_confirmed') == 'pending' and second_confirmed):
+                                    next_state['high_value_confirmed'] = 'pending'
+                                    result = {"error": "Blocked: order exceeds Rs 2000. Ask the user to reply 'yes, confirm over 2000' before placing."}
+                                else:
+                                    args['explicit_confirm'] = True
+                                    result = self._call_tool(name, args)
+                            else:
+                                result = self._call_tool(name, args)
+                    else:
+                        result = self._call_tool(name, args)
                     # sanitize untrusted fields before feeding model
                     safe_result = _sanitize_for_model(result)
                     yield {"type":"tool_result","name":name,"result": result}
@@ -181,19 +197,25 @@ class GenieAgent:
                             cart = result
                         if cart:
                             yield {"type":"cart_update","cart": cart}
-                        if name == 'preview_order' and isinstance(result, dict) and 'items' in result:
+                        if name == 'preview_order' and isinstance(result, dict) and result.get('confirmation_id'):
+                            previewed_this_turn = True
+                            next_state = {
+                                "pending_confirmation_id": result['confirmation_id'],
+                                "high_value_confirmed": False
+                            }
                             yield {"type":"preview","preview": result}
-                        if name == 'place_order' and isinstance(result, dict) and result.get('order'):
+                        if name == 'place_order' and isinstance(result, dict) and result.get('ok') and result.get('order'):
+                            next_state = {}
                             yield {"type":"order_update","order": result['order']}
                     messages.append({"role":"tool","tool_call_id": tc.get('id'), "content": json.dumps(safe_result, ensure_ascii=False)})
                 continue
             # final
             if assistant_text:
                 yield {"type":"assistant_delta","delta": assistant_text}
-            yield {"type":"final","content": assistant_text, "cart": view_cart(self.user)}
+            yield {"type":"final","content": assistant_text, "cart": view_cart(self.user), "state": next_state}
             return
 
-        yield {"type":"final","content": "I hit the step limit while processing that. Please try a simpler request.", "cart": view_cart(self.user)}
+        yield {"type":"final","content": "I hit the step limit while processing that. Please try a simpler request.", "cart": view_cart(self.user), "state": next_state}
 
     def _chat_completions(self, base_url, api_key, body):
         url = base_url + '/chat/completions'
@@ -215,8 +237,7 @@ class GenieAgent:
         lower = text.lower()
         yield {"type":"status","message":"Using local planner (no LLM key configured)."}
         # detect confirmation
-        confirm_words = {'yes','y','yeah','yep','confirm','place it','go ahead','ok','okay','sure','please do','do it','proceed'}
-        is_confirm = lower in confirm_words or lower.strip('.!') in confirm_words
+        is_confirm = _is_confirm_message(text)
 
         # handle "make it two" / quantity edits
         if re.search(r'\b(make it|make them|change to|set to)\s+(\d+)\b', lower) or re.search(r'\b(two|three|four|five)\b', lower) and ('make' in lower or 'cart' in lower or 'qty' in lower):
@@ -241,7 +262,19 @@ class GenieAgent:
                 if isinstance(res2, dict) and res2.get('cart'):
                     yield {"type":"cart_update","cart": res2['cart']}
                 cart2 = res2.get('cart') if isinstance(res2, dict) else view_cart(self.user)
-                msg = f"Updated quantity to {qty}. Here's your cart preview:\n" + self._format_cart(cart2) + "\n\nReply with \"yes\" to place the order, or tell me what to change."
+                yield {"type":"tool_call","name":"preview_order","args":{}}
+                prev = self._call_tool('preview_order', {})
+                yield {"type":"tool_result","name":"preview_order","result": prev}
+                if isinstance(prev, dict) and prev.get('confirmation_id'):
+                    yield {"type":"preview","preview": prev}
+                    st = {"pending_confirmation_id": prev['confirmation_id'], "high_value_confirmed": False}
+                    warn = ("\n\n⚠️ Total exceeds Rs 2000. Reply \"yes\" and I will ask for explicit confirmation."
+                            if prev.get('high_value') else "\n\nReply with \"yes\" to place the order, or tell me what to change.")
+                    msg = f"Updated quantity to {qty}.\n" + self._format_preview(prev) + warn
+                    yield {"type":"assistant_delta","delta": msg}
+                    yield {"type":"final","content": msg, "cart": cart2, "state": st}
+                    return
+                msg = f"Updated quantity to {qty}. Here's your cart:\n" + self._format_cart(cart2)
                 yield {"type":"assistant_delta","delta": msg}
                 yield {"type":"final","content": msg, "cart": cart2}
                 return
@@ -326,23 +359,33 @@ class GenieAgent:
             orders = past.get('orders',[]) if isinstance(past,dict) else []
             if orders and orders[0].get('items'):
                 last = orders[0]
-                it = last['items'][0]
-                yield {"type":"tool_call","name":"add_to_cart","args":{"dish_id": it['dish_id'], "qty": it['qty']}}
-                ar = self._call_tool('add_to_cart', {'dish_id': it['dish_id'], 'qty': it['qty']})
-                yield {"type":"tool_result","name":"add_to_cart","result":ar}
-                if isinstance(ar, dict) and ar.get('cart'):
-                    yield {"type":"cart_update","cart":ar['cart']}
-                yield {"type":"tool_call","name":"preview_order","args":{}}
-                prev = self._call_tool('preview_order', {})
-                yield {"type":"tool_result","name":"preview_order","result":prev}
-                if isinstance(prev, dict) and prev.get('confirmation_id'):
-                    yield {"type":"preview","preview":prev}
-                    msg = (f"Your usual from {last.get('restaurant_name','your last restaurant')}: {it['name']} (Rs {it['price']}).\n"
-                           + self._format_preview(prev) + "\n\nReply with \"yes\" to place it.")
-                    yield {"type":"assistant_delta","delta": msg}
-                    yield {"type":"final","content": msg, "cart": view_cart(self.user),
-                           "state": {"pending_confirmation_id": prev['confirmation_id'], "high_value_confirmed": False}}
-                    return
+                added_names = []
+                last_cart = None
+                for it in last['items']:
+                    yield {"type":"tool_call","name":"add_to_cart","args":{"dish_id": it['dish_id'], "qty": it['qty']}}
+                    ar = self._call_tool('add_to_cart', {'dish_id': it['dish_id'], 'qty': it['qty']})
+                    yield {"type":"tool_result","name":"add_to_cart","result":ar}
+                    if isinstance(ar, dict) and ar.get('cart'):
+                        last_cart = ar['cart']
+                        yield {"type":"cart_update","cart":ar['cart']}
+                        added_names.append(f"{it['qty']}x {it['name']} (Rs {it['price']})")
+                if added_names:
+                    yield {"type":"tool_call","name":"preview_order","args":{}}
+                    prev = self._call_tool('preview_order', {})
+                    yield {"type":"tool_result","name":"preview_order","result":prev}
+                    if isinstance(prev, dict) and prev.get('confirmation_id'):
+                        yield {"type":"preview","preview":prev}
+                        msg = (f"Your usual from {last.get('restaurant_name','your last restaurant')}: "
+                               + ", ".join(added_names) + ".\n"
+                               + self._format_preview(prev) + "\n\nReply with \"yes\" to place it.")
+                        yield {"type":"assistant_delta","delta": msg}
+                        yield {"type":"final","content": msg, "cart": last_cart or view_cart(self.user),
+                               "state": {"pending_confirmation_id": prev['confirmation_id'], "high_value_confirmed": False}}
+                        return
+                msg = "I couldn't repeat your last order because the restaurant or items are no longer available or safe for your profile."
+                yield {"type":"assistant_delta","delta": msg}
+                yield {"type":"final","content": msg, "cart": view_cart(self.user)}
+                return
             msg = "I don't have a past order to repeat yet. Tell me what you'd like and I'll find a safe option."
             yield {"type":"assistant_delta","delta": msg}
             yield {"type":"final","content": msg, "cart": view_cart(self.user)}
@@ -357,8 +400,7 @@ class GenieAgent:
                 yield {"type":"final","content": msg, "cart": cart}
                 return
             conf_id = state.get('pending_confirmation_id')
-            # also accept "yes confirm over 2000" as the second confirmation
-            second_confirm = ('confirm' in lower and ('2000' in lower or 'over' in lower)) or (lower.strip('.!') in ('yes confirm','yes, confirm','confirm'))
+            second_confirm = _is_second_confirm(text)
             if not conf_id:
                 # Never place an order on the same turn as an ad-hoc "yes": show the
                 # preview first and wait for an explicit confirmation of that preview.
@@ -421,7 +463,10 @@ class GenieAgent:
                 yield {"type":"final","content": msg, "cart": view_cart(self.user)}
                 return
             else:
-                orders = list_orders(self.user, 5)
+                yield {"type":"tool_call","name":"list_orders","args":{"limit":5}}
+                lo = self._call_tool('list_orders', {'limit': 5})
+                yield {"type":"tool_result","name":"list_orders","result": lo}
+                orders = lo.get('orders', []) if isinstance(lo, dict) else []
                 if not orders:
                     msg = "You have no orders yet."
                 else:
@@ -454,29 +499,50 @@ class GenieAgent:
         rec = re.search(r'order from (.+?)(?:,|\s+whatever|\s+what|\s+recommend|$)', lower)
         if rec and ('recommend' in lower or 'whatever' in lower):
             rest_name = rec.group(1).strip().strip('"\'')
-            # find restaurant by name
-            rests = list_restaurants(self.user, city=self.user.get('city'), q=rest_name, limit=5)
-            if not rests:
-                # try without city filter
-                rests = list_restaurants(self.user, city=None, q=rest_name.split()[0], limit=5)
+            # Support restaurant ID lookup (e.g. R001) as well as exact/substring name match in user's city.
             match = None
-            for r in rests:
-                if rest_name.lower() in r['name'].lower() or r['name'].lower() in rest_name.lower():
-                    match = r; break
-            if not match and rests: match = rests[0]
-            if not match:
-                msg = f"I couldn't find a restaurant matching '{rest_name}' in {self.user.get('city')}. Want me to search for something else?"
-                yield {"type":"assistant_delta","delta": msg}
-                yield {"type":"final","content": msg, "cart": view_cart(self.user)}
-                return
-            # get safe menu items (filtered)
-            menu, err = get_menu(self.user, match['id'])
-            if err:
+            id_m = re.fullmatch(r'r\d{3}', rest_name, re.IGNORECASE)
+            if id_m:
+                rid = rest_name.upper()
+                yield {"type":"tool_call","name":"get_menu","args":{"restaurant_id": rid}}
+                menu = self._call_tool('get_menu', {'restaurant_id': rid})
+                yield {"type":"tool_result","name":"get_menu","result": menu}
+                if isinstance(menu, dict) and not menu.get('error'):
+                    match = menu.get('restaurant')
+                else:
+                    msg = f"I couldn't find restaurant '{rid}'. Want me to search for something else?"
+                    yield {"type":"assistant_delta","delta": msg}
+                    yield {"type":"final","content": msg, "cart": view_cart(self.user)}
+                    return
+            else:
+                rests = list_restaurants(self.user, city=self.user.get('city'), q=rest_name, limit=5)
+                for r in rests:
+                    if rest_name.lower() in r['name'].lower() or r['name'].lower() in rest_name.lower():
+                        match = r
+                        break
+                if not match:
+                    msg = f"I couldn't find a restaurant named '{rest_name}' in {self.user.get('city')}. Want me to search for safe alternatives in your city?"
+                    yield {"type":"assistant_delta","delta": msg}
+                    yield {"type":"final","content": msg, "cart": view_cart(self.user)}
+                    return
+                yield {"type":"tool_call","name":"get_menu","args":{"restaurant_id": match['id']}}
+                menu = self._call_tool('get_menu', {'restaurant_id': match['id']})
+                yield {"type":"tool_result","name":"get_menu","result": menu}
+            if not isinstance(menu, dict) or menu.get('error'):
+                err = menu.get('error') if isinstance(menu, dict) else 'unknown error'
                 msg = f"Couldn't load menu: {err}"
                 yield {"type":"assistant_delta","delta": msg}
                 yield {"type":"final","content": msg, "cart": view_cart(self.user)}
                 return
-            safe = [it for it in menu['items'] if it.get('safe_for_user') and (not parsed.get('max_price') or it['price'] <= parsed['max_price'])]
+            if not match.get('is_open', True):
+                msg = f"{match['name']} is currently closed and cannot take orders. Want me to suggest an open alternative?"
+                yield {"type":"assistant_delta","delta": msg}
+                yield {"type":"final","content": msg, "cart": view_cart(self.user)}
+                return
+            safe = [
+                it for it in menu.get('items', [])
+                if it.get('safe_for_user') and (not parsed.get('max_price') or it['price'] <= parsed['max_price'])
+            ]
             if not safe:
                 msg = f"I found {match['name']}, but none of its items are safe for your profile (diet={self.user.get('diet')}, allergens={self.user.get('allergens')}). I can suggest alternatives from other restaurants."
                 yield {"type":"assistant_delta","delta": msg}
@@ -495,8 +561,9 @@ class GenieAgent:
                 return
             cart = res['cart']
             yield {"type":"cart_update","cart": cart}
-            yield {"type":"tool_call","name":"preview_order","args":{}}
-            prev = self._call_tool('preview_order', {})
+            prev_args = {"max_total": parsed['max_total']} if parsed.get('max_total') else {}
+            yield {"type":"tool_call","name":"preview_order","args":prev_args}
+            prev = self._call_tool('preview_order', prev_args)
             yield {"type":"tool_result","name":"preview_order","result": prev}
             if isinstance(prev, dict) and prev.get('confirmation_id'):
                 yield {"type":"preview","preview": prev}
@@ -517,6 +584,7 @@ class GenieAgent:
                 "max_price": parsed.get('max_price'),
                 "max_eta_minutes": parsed.get('max_eta'),
                 "spice_min": parsed.get('spice_min'),
+                "spice_max": parsed.get('spice_max'),
                 "limit": 10
             }.items() if v is not None}
             if overrides:
@@ -579,10 +647,13 @@ class GenieAgent:
             yield {"type":"final","content": msg, "cart": view_cart(self.user)}
             return
 
-        # pick best match (first is already sorted by open/eta/rating)
+        # pick best match (prefer open restaurants, already sorted by open/eta/rating)
+        open_items = [x for x in items if x.get('restaurant_is_open', True)]
+        if open_items:
+            items = open_items
         pick = items[0]
+        direct_conflict = self._detect_direct_conflict(lower)
         qty = parsed.get('qty', 1)
-        # if total would exceed 2000, warn before adding? we'll add then preview warns
         yield {"type":"tool_call","name":"add_to_cart","args":{"dish_id": pick['id'], "qty": qty}}
         add_res = self._call_tool('add_to_cart', {'dish_id': pick['id'], 'qty': qty})
         yield {"type":"tool_result","name":"add_to_cart","result": add_res}
@@ -594,17 +665,17 @@ class GenieAgent:
         cart = add_res['cart']
         yield {"type":"cart_update","cart": cart}
 
-        # preview
-        yield {"type":"tool_call","name":"preview_order","args":{}}
-        prev = self._call_tool('preview_order', {})
+        # preview (with stated total budget enforced in code when present)
+        prev_args = {"max_total": parsed['max_total']} if parsed.get('max_total') else {}
+        yield {"type":"tool_call","name":"preview_order","args":prev_args}
+        prev = self._call_tool('preview_order', prev_args)
         yield {"type":"tool_result","name":"preview_order","result": prev}
         state_out = {}
         if isinstance(prev, dict) and prev.get('confirmation_id'):
             yield {"type":"preview","preview": prev}
             state_out['pending_confirmation_id'] = prev['confirmation_id']
-            warn = ""
             if prev.get('high_value'):
-                warn = "\n\n⚠️ The total is above Rs 2000. Please reply with \"yes\" to confirm you want to place this order (I need an explicit confirmation)."
+                warn = "\n\n⚠️ The total is above Rs 2000. Please reply with \"yes\" (I will ask for a second explicit confirmation before ordering)."
                 state_out['high_value_confirmed'] = False
             else:
                 warn = "\n\nReply with \"yes\" to place this order, or tell me what to change."
@@ -612,7 +683,8 @@ class GenieAgent:
             if len(items) > 1:
                 alts = items[1:4]
                 also = "\n\nOther safe options I found:\n" + "\n".join([f"- {x['name']} ({x['restaurant_name']}) Rs {x['price']}, ETA {x.get('eta_minutes')}m, spice {x.get('spice_level')}" for x in alts])
-            msg = (f"Best safe match for your request:\n- {pick['name']} ({pick['restaurant_name']}) Rs {pick['price']}, ETA {pick.get('eta_minutes')} min, spice {pick.get('spice_level')}/5\n"
+            prefix = (direct_conflict + " Here's a safe alternative I found:\n") if direct_conflict else "Best safe match for your request:\n"
+            msg = (f"{prefix}- {pick['name']} ({pick['restaurant_name']}) Rs {pick['price']}, ETA {pick.get('eta_minutes')} min, spice {pick.get('spice_level')}/5\n"
                    f"{also}\n\n{self._format_preview(prev)}{warn}")
             yield {"type":"assistant_delta","delta": msg}
             yield {"type":"final","content": msg, "cart": cart, "state": state_out}
@@ -641,11 +713,12 @@ class GenieAgent:
                 qty = n
         if qty:
             out['qty'] = qty
-        # budget/price
-        m = re.search(r'under\s*(?:rs\.?|₹)?\s*(\d+)', lower)
-        if m: out['max_price'] = int(m.group(1))
-        m = re.search(r'below\s*(?:rs\.?|₹)?\s*(\d+)', lower)
-        if m: out['max_price'] = int(m.group(1))
+        # budget/price: "under Rs 300" is an order-total budget, so divide by qty for per-dish search
+        m = re.search(r'(?:under|below|less than|within|budget of)\s*(?:rs\.?|₹)?\s*(\d+)', lower)
+        if m:
+            budget = int(m.group(1))
+            out['max_total'] = budget
+            out['max_price'] = max(1, budget // max(1, out.get('qty', 1)))
         # eta
         m = re.search(r'(\d+)\s*(?:min|mins|minutes)', lower)
         if m:
@@ -660,26 +733,60 @@ class GenieAgent:
             m2 = re.search(r'(\d+)\s*(?:min|mins|minutes)', lower)
             if m2:
                 out['max_eta'] = int(m2.group(1))
-        # cuisine keywords
-        cuisines = ['biryani','chinese','south indian','north indian','pizza','burger','desserts','healthy','street food','seafood','salad','rolls','mughlai','chaat']
-        for c in cuisines:
-            if c in lower:
-                out['cuisine'] = c.title() if c != 'south indian' and c != 'north indian' and c != 'street food' else {'south indian':'South Indian','north indian':'North Indian','street food':'Street Food'}[c]
+        # cuisine keywords (singular + plural aliases)
+        cuisine_map = [
+            ('south indian', 'South Indian'),
+            ('north indian', 'North Indian'),
+            ('street food', 'Street Food'),
+            ('biryani', 'Biryani'),
+            ('chinese', 'Chinese'),
+            ('desserts', 'Desserts'),
+            ('dessert', 'Desserts'),
+            ('healthy', 'Healthy'),
+            ('seafood', 'Seafood'),
+            ('pizza', 'Pizza'),
+            ('burger', 'Burger'),
+            ('salad', 'Salad'),
+            ('rolls', 'Rolls'),
+            ('mughlai', 'Mughlai'),
+            ('chaat', 'Chaat'),
+        ]
+        for key, label in cuisine_map:
+            if key in lower:
+                out['cuisine'] = label
                 break
-        # query extraction: remove constraint words
+        # query extraction: remove constraint words and filler
         q = lower
-        # remove common filler
-        for phrase in ['order','get me','i want','i would like',"i'd like",'please','for me','something','find','a ','an ','the ']:
-            q = q.replace(phrase, ' ')
-        q = re.sub(r'under\s*(?:rs\.?|₹)?\s*\d+', ' ', q)
-        q = re.sub(r'below\s*(?:rs\.?|₹)?\s*\d+', ' ', q)
-        q = re.sub(r'\d+\s*(?:minutes|mins|min)\b', ' ', q)
-        q = re.sub(r'\b(that arrives in|arrives in|within|no peanuts|no peanut|i am vegetarian|vegetarian|veg|nonveg|non-veg|jain|eggetarian|allergic to \w+|without \w+|dairy|gluten|soy|egg|shellfish|spicy|mild)\b', ' ', q)
+        for phrase in ['order','get me','i want','i would like',"i'd like",'please','for me','something','find',
+                       'swap', 'replace', 'substitute', 'change the', 'for something', 'with something',
+                       'something less spicy', 'something milder', 'less spicy', 'milder', 'kam teekha', 'kam tikha',
+                       'less teekha', 'that arrives in', 'arrives in', 'i am allergic to', 'allergic to', 'allergy to',
+                       'i am vegetarian', 'i am veg', 'i am jain', 'i am nonveg', 'i am non-veg', 'non veg', 'non-veg',
+                       'dairy free', 'dairy-free', 'gluten free', 'gluten-free', 'soy free', 'soy-free',
+                       'peanut free', 'peanut-free', 'egg free', 'egg-free', 'tree nut free', 'tree-nut free',
+                       'no peanuts', 'no peanut', 'no dairy', 'no gluten', 'no soy', 'no egg', 'no shellfish', 'no nuts',
+                       'south indian', 'north indian', 'street food']:
+            q = re.sub(r'\b' + re.escape(phrase) + r'\b', ' ', q)
+        q = re.sub(r'\b(?:a|an|the)\b', ' ', q)
+        q = re.sub(r'(?:under|below|less than|within|budget of)\s*(?:rs\.?|₹)?\s*\d+', ' ', q)
+        q = re.sub(r'\bwithout\s+[\w-]+', ' ', q)
+        q = re.sub(r'\b\d+\s*(?:minutes|mins|min)\b', ' ', q)
+        q = re.sub(r'\b\d+\b', ' ', q)
         q = re.sub(r'[^a-z0-9 ]+', ' ', q)
         q = re.sub(r'\s+', ' ', q).strip()
-        # if cuisine detected, prefer query as cuisine-specific term or the remaining
-        stop = {'me','to','in','it','and','or','for','two','three','four','five','one','ten','office','light','lunch','dinner','breakfast','nice','good'}
+        stop = {
+            'me','to','in','it','and','or','for','with','without','free','from','want','need','like','give','show','eat',
+            'one','two','three','four','five','six','ten','office','light','heavy','lunch','dinner','breakfast','meal',
+            'food','dish','item','snack','snacks','nice','good','tasty','yum','yummy','best','great','quick','fast',
+            'jaldi','jald','spicy','hot','teekha','teekhi','tikha','masaledar','mild','not','less','more','very','too',
+            'veg','vegetarian','nonveg','jain','egg','eggetarian','dairy','gluten','soy','peanut','peanuts','shellfish',
+            'tree','nut','nuts','sesame','fish','allergic','allergy','allergen','allergens','avoid','budget','under',
+            'below','within','rs','inr','rupees','min','mins','minute','minutes','chinese','dessert','desserts',
+            'healthy','seafood','chaat','south','north','indian','street','kuch','karo','chahiye','please'
+        }
         words = [w for w in q.split() if w not in stop and len(w) > 2]
+        # light plural stemming for dish names ("biryanis" -> "biryani")
+        words = [w[:-1] if len(w) > 4 and w.endswith('s') and not w.endswith('ss') else w for w in words]
         if words:
             out['query'] = ' '.join(words[:4])
         # veg_only based on profile/request

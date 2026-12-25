@@ -204,7 +204,10 @@
         refreshCart();
       } else if (ev.type === 'final') {
         if (ev.content && !full) { full = ev.content; body.textContent = full; }
-        if (state.voiceUsed) speak(ev.content || '');
+        if (state.voiceUsed) {
+          speak(ev.content || '');
+          state.voiceUsed = false;
+        }
         if (ev.cart) renderCart(ev.cart);
         if (ev.state) state.pendingState = ev.state;
         else if (ev.state === null) state.pendingState = {};
@@ -346,8 +349,14 @@
       const p = await api('/api/orders/preview', {method:'POST', body:'{}'});
       $('previewBox').classList.remove('hidden');
       $('previewBox').textContent = formatPreview(p);
-      state.pendingState.pending_confirmation_id = p.confirmation_id;
-      addMessage('bot', "I created an order preview. Review it in the cart panel. Reply with \"yes\" to place the order.");
+      state.pendingState = {
+        pending_confirmation_id: p.confirmation_id,
+        high_value_confirmed: p.high_value ? false : false
+      };
+      const warn = p.high_value
+        ? ' This total exceeds Rs 2000, so I will ask for an explicit second confirmation.'
+        : '';
+      addMessage('bot', `I created an order preview. Review it in the cart panel. Reply with "yes" to place the order.${warn}`);
     } catch(e) { alert(e.message); }
   });
   $('toggleTrace').addEventListener('click', () => {

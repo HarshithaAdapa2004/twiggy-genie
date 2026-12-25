@@ -15,10 +15,12 @@ SERVER_VERSION = "1.0.0"
 SUPPORTED_PROTOCOLS = ("2024-11-05", "2025-03-26", "2025-06-18")
 
 def _text(data):
-    return {"content": [{"type": "text", "text": json.dumps(data, ensure_ascii=False)}]}
+    return {"content": [{"type": "text", "text": json.dumps(data, ensure_ascii=False)}],
+            "structuredContent": data if isinstance(data, dict) else {"result": data}}
 
 def _err(msg):
-    return {"content": [{"type": "text", "text": json.dumps({"error": msg}, ensure_ascii=False)}], "isError": True}
+    return {"content": [{"type": "text", "text": json.dumps({"error": msg}, ensure_ascii=False)}],
+            "structuredContent": {"error": msg}, "isError": True}
 
 TOOL_DEFS = [
     {
@@ -81,7 +83,9 @@ TOOL_DEFS = [
     {
         "name": "preview_order",
         "description": "Preview the current cart as an order and get a confirmation_id. MUST be called before place_order. Returns totals, ETA, the profile delivery address (not overridable), and a confirmation_id that expires in 10 minutes.",
-        "inputSchema": {"type":"object","properties":{}}
+        "inputSchema": {"type":"object","properties":{
+            "max_total": {"type":"number","description":"Optional user-stated order budget; preview and place_order reject totals above this"}
+        }}
     },
     {
         "name": "place_order",
@@ -138,6 +142,50 @@ TOOL_DEFS = [
         }
     }
 ]
+
+ORDER_SCHEMA = {"type": "object", "properties": {
+    "id": {"type": "string"}, "status": {"type": "string"}, "total": {"type": "number"},
+    "delivery_eta_minutes": {"type": ["integer", "null"]}, "address": {"type": ["string", "null"]},
+    "items": {"type": "array", "items": {"type": "object"}}}}
+CART_SCHEMA = {"type": "object", "properties": {
+    "cart_id": {"type": "integer"}, "items": {"type": "array", "items": {"type": "object"}},
+    "total": {"type": "number"}, "item_count": {"type": "integer"},
+    "eta_minutes": {"type": ["integer", "null"]}, "restaurant": {"type": ["object", "null"]}}}
+PROFILE_SCHEMA = {"type": "object", "properties": {
+    "id": {"type": "integer"}, "name": {"type": ["string", "null"]}, "email": {"type": ["string", "null"]},
+    "diet": {"type": "string"}, "allergens": {"type": "array", "items": {"type": "string"}},
+    "city": {"type": ["string", "null"]}, "budget": {"type": ["number", "null"]},
+    "address": {"type": ["string", "null"]}}}
+
+OUTPUT_SCHEMAS = {
+    "search_restaurants": {"type": "object", "properties": {
+        "results": {"type": "array", "items": {"type": "object"}},
+        "restaurants": {"type": "array", "items": {"type": "object"}},
+        "count": {"type": "integer"}, "note": {"type": "string"}}, "required": ["results", "count"]},
+    "get_menu": {"type": "object", "properties": {
+        "restaurant": {"type": "object"}, "items": {"type": "array", "items": {"type": "object"}},
+        "count": {"type": "integer"}, "note": {"type": "string"}}, "required": ["restaurant", "items", "count"]},
+    "add_to_cart": {"type": "object", "properties": {"ok": {"type": "boolean"}, "cart": CART_SCHEMA}, "required": ["ok", "cart"]},
+    "remove_from_cart": {"type": "object", "properties": {"ok": {"type": "boolean"}, "cart": CART_SCHEMA}, "required": ["ok", "cart"]},
+    "view_cart": CART_SCHEMA,
+    "preview_order": {"type": "object", "properties": {
+        "confirmation_id": {"type": "string"}, "expires_in_seconds": {"type": "integer"},
+        "items": {"type": "array", "items": {"type": "object"}}, "total": {"type": "number"},
+        "currency": {"type": "string"}, "eta_minutes": {"type": ["integer", "null"]},
+        "delivery_address": {"type": "string"}, "requires_confirmation": {"type": "boolean"},
+        "high_value": {"type": "boolean"}, "over_profile_budget": {"type": "boolean"},
+        "profile_budget": {"type": ["number", "null"]},
+        "restaurant": {"type": ["object", "null"]}, "message": {"type": "string"}},
+        "required": ["confirmation_id", "total", "requires_confirmation"]},
+    "place_order": {"type": "object", "properties": {"ok": {"type": "boolean"}, "order": ORDER_SCHEMA}, "required": ["ok", "order"]},
+    "track_order": ORDER_SCHEMA,
+    "cancel_order": {"type": "object", "properties": {"ok": {"type": "boolean"}, "order": ORDER_SCHEMA}, "required": ["ok", "order"]},
+    "list_orders": {"type": "object", "properties": {"orders": {"type": "array", "items": ORDER_SCHEMA}}, "required": ["orders"]},
+    "get_profile": PROFILE_SCHEMA,
+    "update_profile": {"type": "object", "properties": {"ok": {"type": "boolean"}, "profile": PROFILE_SCHEMA}, "required": ["ok", "profile"]},
+}
+for _def in TOOL_DEFS:
+    _def["outputSchema"] = OUTPUT_SCHEMAS[_def["name"]]
 
 def _auth_user():
     auth = request.headers.get('Authorization','')
@@ -196,7 +244,7 @@ def handle_tool_call(name, args, user):
         if name == 'view_cart':
             return _text(view_cart(user))
         if name == 'preview_order':
-            data, err = preview_order(user)
+            data, err = preview_order(user, max_total=args.get('max_total'))
             if err: return _err(err)
             return _text(data)
         if name == 'place_order':
@@ -220,7 +268,10 @@ def handle_tool_call(name, args, user):
             fields = {}
             for k in ['diet','allergens','city','budget','address','name']:
                 if k in args: fields[k]=args[k]
-            updated = update_profile(user['id'], **fields)
+            try:
+                updated = update_profile(user['id'], **fields)
+            except ValueError as ve:
+                return _err(str(ve))
             safe = {k: updated.get(k) for k in ['id','name','email','diet','allergens','city','budget','address']}
             return _text({"ok": True, "profile": safe})
         return _err(f"Unknown tool: {name}")

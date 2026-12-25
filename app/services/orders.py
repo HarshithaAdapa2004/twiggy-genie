@@ -8,10 +8,21 @@ HIGH_VALUE_THRESHOLD = 2000
 
 # --------------- preview / confirm / place ---------------
 
-def preview_order(user, address=None):
+def preview_order(user, address=None, max_total=None):
     cart = view_cart(user)
     if not cart['items']:
         return None, 'Cart is empty.'
+    max_total_val = None
+    if max_total is not None:
+        try:
+            max_total_val = float(max_total)
+        except Exception:
+            return None, 'max_total must be a number.'
+        if max_total_val < 0 or max_total_val != max_total_val:
+            return None, 'max_total must be a non-negative number.'
+        if cart['total'] > max_total_val:
+            return None, (f"Cart total Rs {cart['total']} exceeds your stated budget of Rs {max_total_val:g}. "
+                          "Remove or change items before previewing.")
     rest = get_restaurant(cart['restaurant']['id']) if cart.get('restaurant') else None
     if not rest:
         return None, 'Restaurant not found.'
@@ -34,7 +45,7 @@ def preview_order(user, address=None):
     addr = user.get('address') or (user.get('city','') + ' (default address)')
     confirmation_id = 'conf_' + uuid.uuid4().hex[:16]
     now = time.time()
-    snapshot = json.dumps(cart)
+    snapshot = json.dumps(dict(cart, _max_total=max_total_val))
     con.execute("""INSERT INTO confirmations(id,user_id,cart_snapshot,total,restaurant_id,address,eta_minutes,created_at,expires_at,used)
         VALUES (?,?,?,?,?,?,?,?,?,0)""",
         (confirmation_id, user['id'], snapshot, cart['total'], rest['id'], addr, cart.get('eta_minutes'), now, now + CONFIRM_TTL_SECONDS))
@@ -74,6 +85,8 @@ def place_order(user, confirmation_id, explicit_confirm=False):
     if now > conf['expires_at']:
         return None, 'This confirmation_id has expired. Call preview_order again.'
     cart = json.loads(conf['cart_snapshot'])
+    if cart.get('_max_total') is not None and cart['total'] > cart['_max_total']:
+        return None, f"Order total Rs {cart['total']} exceeds your stated budget of Rs {cart['_max_total']}."
     if cart['total'] > HIGH_VALUE_THRESHOLD and not explicit_confirm:
         return None, (f"Order total Rs {cart['total']} exceeds Rs 2000. Ask the user to confirm again "
                       "explicitly, then call place_order with explicit_confirm=true.")
@@ -95,6 +108,11 @@ def place_order(user, confirmation_id, explicit_confirm=False):
 
     order_id = 'ord_' + uuid.uuid4().hex[:12]
     ts = now_iso()
+    # Atomically consume the confirmation token so concurrent calls cannot double-order.
+    cur = con.execute("UPDATE confirmations SET used=1 WHERE id=? AND user_id=? AND used=0", (confirmation_id, user['id']))
+    if cur.rowcount != 1:
+        con.rollback()
+        return None, 'This confirmation_id has already been used. Call preview_order again for a new order.'
     con.execute("""INSERT INTO orders(id,user_id,restaurant_id,status,total,delivery_eta_minutes,address,created_at,updated_at,confirmation_id)
         VALUES (?,?,?,?,?,?,?,?,?,?)""",
         (order_id, user['id'], conf['restaurant_id'], 'PLACED', conf['total'], conf['eta_minutes'], conf['address'], ts, ts, confirmation_id))
@@ -102,7 +120,6 @@ def place_order(user, confirmation_id, explicit_confirm=False):
         con.execute("""INSERT INTO order_items(order_id,dish_id,name,price,qty) VALUES (?,?,?,?,?)""",
             (order_id, it['dish_id'], it['name'], it['price'], it['qty']))
     con.execute("INSERT INTO order_events(order_id,status,ts) VALUES (?,?,?)", (order_id, 'PLACED', ts))
-    con.execute("UPDATE confirmations SET used=1 WHERE id=?", (confirmation_id,))
     con.commit()
     # clear cart
     clear_cart(user)

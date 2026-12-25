@@ -5,29 +5,61 @@ DB_PATH = os.path.join(os.path.dirname(__file__), '..', 'twiggy.db')
 DATA_DIR = os.path.join(os.path.dirname(__file__), '..', 'data')
 
 def get_db():
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=15.0)
     conn.row_factory = sqlite3.Row
     conn.execute('PRAGMA foreign_keys=ON')
+    conn.execute('PRAGMA busy_timeout=5000')
+    try:
+        conn.execute('PRAGMA journal_mode=WAL')
+    except Exception:
+        pass
     return conn
 
-# use a single shared connection guarded by lock for simplicity (Flask dev server)
-_db = None
+# Thread-local SQLite connections keyed by a generation counter so init_db()
+# safely resets all threads when tests/evals recreate the database file.
+_local = threading.local()
 _lock = threading.Lock()
+_db_gen = 0
 
 def db():
-    global _db
-    if _db is None:
-        _db = get_db()
-    return _db
+    conn = getattr(_local, 'conn', None)
+    gen = getattr(_local, 'gen', -1)
+    if conn is None or gen != _db_gen:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        conn = get_db()
+        _local.conn = conn
+        _local.gen = _db_gen
+    return conn
+
+def close_db():
+    conn = getattr(_local, 'conn', None)
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception:
+            pass
+        _local.conn = None
+        _local.gen = -1
 
 def init_db():
-    global _db
-    if os.path.exists(DB_PATH):
-        # ensure seeded
-        _db = get_db()
-        return
-    _db = get_db()
-    cur = _db.cursor()
+    global _db_gen
+    with _lock:
+        _db_gen += 1
+        close_db()
+        conn = db()
+        if os.path.exists(DB_PATH) and conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='users'"
+        ).fetchone():
+            return
+        cur = conn.cursor()
+        _create_schema_and_seed(cur)
+        conn.commit()
+
+def _create_schema_and_seed(cur):
     cur.executescript("""
     CREATE TABLE users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -121,7 +153,6 @@ def init_db():
     );
     """)
     _seed(cur)
-    _db.commit()
 
 def _seed(cur):
     rpath = os.path.join(DATA_DIR, 'restaurants.json')
@@ -151,19 +182,31 @@ def _seed(cur):
          'Indiranagar, Bengaluru', 12.9719, 77.6412, datetime.utcnow().isoformat()))
     user_id = cur.lastrowid
     tok = 'demo-token-' + secrets.token_hex(8)
-    cur.execute("INSERT INTO tokens(token,user_id,created_at) VALUES (?,?,?)", (tok, user_id, datetime.utcnow().isoformat()))
+    cur.execute("INSERT INTO tokens(token,user_id,created_at) VALUES (?,?,?)",
+                (hashlib.sha256(tok.encode('utf-8')).hexdigest(), user_id, datetime.utcnow().isoformat()))
+
+PBKDF2_ITERATIONS = 200000
 
 def hash_password(password):
     salt = secrets.token_hex(16)
-    h = hashlib.sha256((salt + password).encode('utf-8')).hexdigest()
-    return salt + '$' + h
+    h = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), bytes.fromhex(salt), PBKDF2_ITERATIONS).hex()
+    return f'pbkdf2_sha256${PBKDF2_ITERATIONS}${salt}${h}'
 
 def verify_password(password, stored):
     try:
-        salt, h = stored.split('$', 1)
+        parts = stored.split('$')
+        if len(parts) == 4 and parts[0] == 'pbkdf2_sha256':
+            iters, salt, h = int(parts[1]), parts[2], parts[3]
+            calc = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), bytes.fromhex(salt), iters).hex()
+            return secrets.compare_digest(calc, h)
+        # legacy salt$sha256 format (for existing databases)
+        if len(parts) == 2:
+            salt, h = parts
+            calc = hashlib.sha256((salt + password).encode('utf-8')).hexdigest()
+            return secrets.compare_digest(calc, h)
     except Exception:
         return False
-    return hashlib.sha256((salt + password).encode('utf-8')).hexdigest() == h
+    return False
 
 def now_iso():
     return datetime.utcnow().isoformat() + 'Z'
